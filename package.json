@@ -8,6 +8,7 @@
     "start:server": "npm --prefix server start",
     "dev:client": "npm --prefix client run dev",
     "build:client": "npm --prefix client run build",
+    "db:migrate": "npm --prefix server run db:migrate",
     "test:server": "npm --prefix server test"
   }
 }
