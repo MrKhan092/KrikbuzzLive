@@ -1,18 +1,21 @@
 import http from 'node:http';
+import app from './app.js';
+import { env } from './config/env.js';
+import { closePool } from './db/pool.js';
 
-const PORT = Number(process.env.PORT) || 4000;
+const server = http.createServer(app);
 
-const server = http.createServer((req, res) => {
-  if (req.url === '/health' && req.method === 'GET') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ status: 'ok', service: 'krikbuzz-server' }));
-    return;
-  }
-
-  res.writeHead(404, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ error: 'Not found' }));
+server.listen(env.port, () => {
+  console.log(`Krikbuzz server listening on http://localhost:${env.port}`);
 });
 
-server.listen(PORT, () => {
-  console.log(`Krikbuzz server listening on http://localhost:${PORT}`);
-});
+async function shutdown(signal) {
+  console.log(`${signal} received, shutting down...`);
+  server.close(async () => {
+    await closePool();
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
