@@ -1,9 +1,46 @@
 import { Router } from 'express';
 import { requireAdmin } from '../middleware/auth.js';
-import { simulateNextBall } from '../services/matchService.js';
+import {
+  getBallsSince,
+  getMatchSummary,
+  simulateNextBall,
+} from '../services/matchService.js';
 
 const router = Router();
 const MAX_BATCH = 30;
+
+function parseSince(rawSince) {
+  if (rawSince === undefined || rawSince === '') {
+    return 0;
+  }
+  const value = Number(rawSince);
+  if (!Number.isInteger(value) || value < 0) {
+    return null;
+  }
+  return value;
+}
+
+router.get('/:matchId', async (req, res, next) => {
+  try {
+    const summary = await getMatchSummary(req.params.matchId);
+    return res.status(200).json(summary);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/:matchId/balls', async (req, res, next) => {
+  try {
+    const since = parseSince(req.query.since);
+    if (since === null) {
+      return res.status(400).json({ error: 'since must be a non-negative integer' });
+    }
+    const feed = await getBallsSince(req.params.matchId, since);
+    return res.status(200).json(feed);
+  } catch (err) {
+    return next(err);
+  }
+});
 
 router.post('/:matchId/simulate', requireAdmin, async (req, res, next) => {
   try {

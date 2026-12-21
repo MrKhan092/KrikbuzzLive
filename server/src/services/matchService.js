@@ -1,4 +1,4 @@
-import { withTransaction } from '../db/pool.js';
+import { query, withTransaction } from '../db/pool.js';
 import { calculateScoreboard, normalizeBall } from '../domain/scoreboard.js';
 import {
   buildInningsStatsSnapshot,
@@ -27,6 +27,84 @@ function emitBallSimulated(event) {
       console.error('Ball listener error:', err);
     }
   }
+}
+
+function serializeMatch(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    battingTeam: row.batting_team,
+    bowlingTeam: row.bowling_team,
+    totalOvers: Number(row.total_overs),
+    maxWickets: Number(row.max_wickets),
+    loopNumber: Number(row.loop_number),
+    status: row.status,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function getMatchSummary(matchId = 'demo') {
+  const matchRes = await query('SELECT * FROM matches WHERE id = $1', [matchId]);
+  const matchRow = matchRes.rows[0];
+  if (!matchRow) {
+    const err = new Error(`Match '${matchId}' not found`);
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const loopNumber = Number(matchRow.loop_number);
+  const [loopBallsRes, lastSeqRes] = await Promise.all([
+    query(
+      `SELECT * FROM balls
+       WHERE match_id = $1 AND loop_number = $2
+       ORDER BY seq ASC`,
+      [matchId, loopNumber],
+    ),
+    query(
+      'SELECT COALESCE(MAX(seq), 0) AS last_seq FROM balls WHERE match_id = $1',
+      [matchId],
+    ),
+  ]);
+
+  const scoreboard = calculateScoreboard(loopBallsRes.rows);
+  const lastSeq = Number(lastSeqRes.rows[0]?.last_seq || 0);
+
+  return {
+    match: serializeMatch(matchRow),
+    scoreboard,
+    lastSeq,
+  };
+}
+
+/**
+ * Returns every saved ball for a match with seq > since in ascending order.
+ * Intentionally unpaginated so reconnecting clients receive all missed balls.
+ */
+export async function getBallsSince(matchId = 'demo', since = 0) {
+  const matchRes = await query('SELECT id FROM matches WHERE id = $1', [matchId]);
+  if (!matchRes.rows[0]) {
+    const err = new Error(`Match '${matchId}' not found`);
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const { rows } = await query(
+    `SELECT * FROM balls
+     WHERE match_id = $1 AND seq > $2
+     ORDER BY seq ASC`,
+    [matchId, since],
+  );
+
+  const balls = rows.map(normalizeBall);
+  const lastSeq = balls.length > 0 ? balls[balls.length - 1].seq : since;
+
+  return {
+    matchId,
+    since,
+    count: balls.length,
+    lastSeq,
+    balls,
+  };
 }
 
 export async function simulateNextBall(matchId = 'demo') {

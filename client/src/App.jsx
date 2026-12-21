@@ -1,7 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { apiFetch } from './api.js';
 import { useAuth } from './context/AuthContext.jsx';
 import Navbar from './components/Navbar.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
+import ScoreboardCard from './components/ScoreboardCard.jsx';
+import BallFeed from './components/BallFeed.jsx';
+
+const MATCH_ID = 'demo';
 
 function FanGate({ message, onSignIn }) {
   return (
@@ -17,6 +22,62 @@ function FanGate({ message, onSignIn }) {
 export default function App() {
   const { loading, isAuthenticated, isAdmin } = useAuth();
   const [activeView, setActiveView] = useState('match');
+  const [match, setMatch] = useState(null);
+  const [scoreboard, setScoreboard] = useState(null);
+  const [balls, setBalls] = useState([]);
+  const [lastSeq, setLastSeq] = useState(0);
+  const [feedError, setFeedError] = useState('');
+  const [simulating, setSimulating] = useState(false);
+
+  const loadInitialMatch = useCallback(async () => {
+    try {
+      setFeedError('');
+      const [summary, feed] = await Promise.all([
+        apiFetch(`/api/matches/${MATCH_ID}`),
+        apiFetch(`/api/matches/${MATCH_ID}/balls?since=0`),
+      ]);
+      setMatch(summary.match);
+      setScoreboard(summary.scoreboard);
+      setBalls(feed.balls);
+      setLastSeq(Math.max(summary.lastSeq || 0, feed.lastSeq || 0));
+    } catch (err) {
+      setFeedError(err.message || 'Could not load match state');
+    }
+  }, []);
+
+  useEffect(() => {
+    loadInitialMatch();
+  }, [loadInitialMatch]);
+
+  async function handleSimulate(count) {
+    setSimulating(true);
+    setFeedError('');
+    try {
+      const data = await apiFetch(`/api/matches/${MATCH_ID}/simulate`, {
+        method: 'POST',
+        body: { count },
+      });
+      setMatch(data.match);
+      setScoreboard(data.scoreboard);
+      setBalls((prev) => {
+        const seen = new Set(prev.map((b) => b.seq));
+        const merged = [...prev];
+        for (const ball of data.balls) {
+          if (!seen.has(ball.seq)) {
+            merged.push(ball);
+          }
+        }
+        return merged;
+      });
+      if (data.ball?.seq) {
+        setLastSeq((prev) => Math.max(prev, data.ball.seq));
+      }
+    } catch (err) {
+      setFeedError(err.message || 'Simulation failed');
+    } finally {
+      setSimulating(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -38,35 +99,22 @@ export default function App() {
         ) : (
           <div className="match-grid">
             <div className="stack">
-              <section className="card">
-                <div className="card-header">
-                  <h2>Mumbai Meteors vs Delhi Dynamos</h2>
-                  <span className="pill pill-live">Match ID: demo</span>
-                </div>
-                <div className="scoreboard-hero">
-                  <div className="score-figure">0/0</div>
-                  <div className="muted">Overs: 0.0 · Loop #1</div>
-                </div>
-                <p className="muted">
-                  Live ball-by-ball scoreboard and WebSocket feed connect here in Phases 2–3.
-                  Watching is public — no login required.
+              {feedError && (
+                <p className="alert error" role="alert">
+                  {feedError}
                 </p>
-                {isAdmin && (
-                  <div className="gate-box">
-                    <p>Admin controls (Simulate Ball) will appear here in Step 6.</p>
-                    <span className="pill pill-admin">ADMIN READY</span>
-                  </div>
-                )}
-              </section>
+              )}
 
-              <section className="card">
-                <div className="card-header">
-                  <h2>Ball-by-Ball Commentary</h2>
-                </div>
-                <p className="muted">
-                  Saved deliveries and async Gemini commentary will stream in order here.
-                </p>
-              </section>
+              <ScoreboardCard
+                match={match}
+                scoreboard={scoreboard}
+                lastSeq={lastSeq}
+                isAdmin={isAdmin}
+                simulating={simulating}
+                onSimulate={handleSimulate}
+              />
+
+              <BallFeed balls={balls} />
 
               <section className="card">
                 <div className="card-header">
