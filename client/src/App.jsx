@@ -7,6 +7,7 @@ import ScoreboardCard from './components/ScoreboardCard.jsx';
 import BallFeed from './components/BallFeed.jsx';
 
 const MATCH_ID = 'demo';
+const WS_BASE = (import.meta.env.VITE_WS_URL || 'ws://localhost:4000').replace(/\/$/, '');
 
 function FanGate({ message, onSignIn }) {
   return (
@@ -26,8 +27,26 @@ export default function App() {
   const [scoreboard, setScoreboard] = useState(null);
   const [balls, setBalls] = useState([]);
   const [lastSeq, setLastSeq] = useState(0);
+  const [wsStatus, setWsStatus] = useState('connecting');
   const [feedError, setFeedError] = useState('');
   const [simulating, setSimulating] = useState(false);
+
+  const mergeBalls = useCallback((incoming) => {
+    if (!incoming || incoming.length === 0) return;
+    setBalls((prev) => {
+      const seen = new Set(prev.map((b) => b.seq));
+      let changed = false;
+      const next = [...prev];
+      for (const ball of incoming) {
+        if (!seen.has(ball.seq)) {
+          seen.add(ball.seq);
+          next.push(ball);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
 
   const loadInitialMatch = useCallback(async () => {
     try {
@@ -49,6 +68,31 @@ export default function App() {
     loadInitialMatch();
   }, [loadInitialMatch]);
 
+  useEffect(() => {
+    const ws = new WebSocket(`${WS_BASE}/ws?matchId=${encodeURIComponent(MATCH_ID)}`);
+
+    ws.onopen = () => setWsStatus('open');
+    ws.onclose = () => setWsStatus('closed');
+    ws.onerror = () => setWsStatus('closed');
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'ball' && msg.ball) {
+          setMatch(msg.match);
+          setScoreboard(msg.scoreboard);
+          mergeBalls([msg.ball]);
+          setLastSeq((prev) => Math.max(prev, msg.ball.seq));
+        }
+      } catch {
+        // ignore malformed frames
+      }
+    };
+
+    return () => {
+      ws.close();
+    };
+  }, [mergeBalls]);
+
   async function handleSimulate(count) {
     setSimulating(true);
     setFeedError('');
@@ -59,16 +103,7 @@ export default function App() {
       });
       setMatch(data.match);
       setScoreboard(data.scoreboard);
-      setBalls((prev) => {
-        const seen = new Set(prev.map((b) => b.seq));
-        const merged = [...prev];
-        for (const ball of data.balls) {
-          if (!seen.has(ball.seq)) {
-            merged.push(ball);
-          }
-        }
-        return merged;
-      });
+      mergeBalls(data.balls);
       if (data.ball?.seq) {
         setLastSeq((prev) => Math.max(prev, data.ball.seq));
       }
@@ -89,7 +124,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Navbar activeView={activeView} onChangeView={setActiveView} />
+      <Navbar activeView={activeView} onChangeView={setActiveView} wsStatus={wsStatus} />
 
       <main className="container">
         {activeView === 'auth' ? (

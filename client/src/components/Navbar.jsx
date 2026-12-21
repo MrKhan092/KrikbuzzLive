@@ -1,7 +1,17 @@
 import { useAuth } from '../context/AuthContext.jsx';
 
-export default function Navbar({ activeView, onChangeView }) {
+export default function Navbar({ activeView, onChangeView, wsStatus = 'connecting' }) {
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
+  const statusLabel = wsStatus === 'open'
+    ? 'LIVE'
+    : wsStatus === 'connecting'
+      ? 'SYNC'
+      : 'OFFLINE';
+  const statusClass = wsStatus === 'open'
+    ? 'pill pill-live'
+    : wsStatus === 'connecting'
+      ? 'pill pill-warn'
+      : 'pill pill-offline';
 
   return (
     <header className="navbar">
@@ -13,7 +23,7 @@ export default function Navbar({ activeView, onChangeView }) {
         >
           <span className="brand-dot" aria-hidden="true" />
           <span className="brand-name">Krikbuzz</span>
-          <span className="pill pill-live">DEMO</span>
+          <span className={statusClass}>{statusLabel}</span>
         </button>
 
         <nav className="nav-actions" aria-label="Main navigation">

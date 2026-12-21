@@ -124,6 +124,18 @@ body {
   border: 1px solid rgba(0, 193, 124, 0.35);
 }
 
+.pill-warn {
+  background: rgba(245, 185, 66, 0.16);
+  color: var(--warning);
+  border: 1px solid rgba(245, 185, 66, 0.4);
+}
+
+.pill-offline {
+  background: rgba(240, 90, 91, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(240, 90, 91, 0.4);
+}
+
 .pill-fan {
   background: rgba(152, 174, 169, 0.16);
   color: var(--muted);
