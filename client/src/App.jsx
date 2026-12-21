@@ -7,21 +7,11 @@ import ScoreboardCard from './components/ScoreboardCard.jsx';
 import BallFeed from './components/BallFeed.jsx';
 import PredictionsPanel from './components/PredictionsPanel.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
+import AskPanel from './components/AskPanel.jsx';
 
 const MATCH_ID = 'demo';
 const WS_BASE = (import.meta.env.VITE_WS_URL || 'ws://localhost:4000').replace(/\/$/, '');
 const MAX_BACKOFF_MS = 10_000;
-
-function FanGate({ message, onSignIn }) {
-  return (
-    <div className="gate-box">
-      <p>{message}</p>
-      <button type="button" className="btn btn-primary btn-sm" onClick={onSignIn}>
-        Sign in
-      </button>
-    </div>
-  );
-}
 
 export default function App() {
   const { user, loading, isAuthenticated, isAdmin } = useAuth();
@@ -230,21 +220,11 @@ export default function App() {
 
               <BallFeed balls={balls} />
 
-              <section className="card">
-                <div className="card-header">
-                  <h2>Ask the Match (AI)</h2>
-                </div>
-                {isAuthenticated ? (
-                  <p className="muted">
-                    Grounded Q&amp;A (&ldquo;Who is the top scorer?&rdquo;) arrives in Phase 6.
-                  </p>
-                ) : (
-                  <FanGate
-                    message="Sign in to ask live match questions."
-                    onSignIn={() => setActiveView('auth')}
-                  />
-                )}
-              </section>
+              <AskPanel
+                matchId={MATCH_ID}
+                isAuthenticated={isAuthenticated}
+                onSignIn={() => setActiveView('auth')}
+              />
             </div>
 
             <div className="stack">
