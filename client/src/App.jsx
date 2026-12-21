@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from './api.js';
 import { useAuth } from './context/AuthContext.jsx';
 import Navbar from './components/Navbar.jsx';
@@ -8,6 +8,7 @@ import BallFeed from './components/BallFeed.jsx';
 
 const MATCH_ID = 'demo';
 const WS_BASE = (import.meta.env.VITE_WS_URL || 'ws://localhost:4000').replace(/\/$/, '');
+const MAX_BACKOFF_MS = 10_000;
 
 function FanGate({ message, onSignIn }) {
   return (
@@ -27,9 +28,19 @@ export default function App() {
   const [scoreboard, setScoreboard] = useState(null);
   const [balls, setBalls] = useState([]);
   const [lastSeq, setLastSeq] = useState(0);
+  const [matchReady, setMatchReady] = useState(false);
   const [wsStatus, setWsStatus] = useState('connecting');
   const [feedError, setFeedError] = useState('');
   const [simulating, setSimulating] = useState(false);
+
+  const lastSeqRef = useRef(0);
+
+  const advanceLastSeq = useCallback((seq) => {
+    if (seq > lastSeqRef.current) {
+      lastSeqRef.current = seq;
+      setLastSeq(seq);
+    }
+  }, []);
 
   const mergeBalls = useCallback((incoming) => {
     if (!incoming || incoming.length === 0) return;
@@ -58,40 +69,78 @@ export default function App() {
       setMatch(summary.match);
       setScoreboard(summary.scoreboard);
       setBalls(feed.balls);
-      setLastSeq(Math.max(summary.lastSeq || 0, feed.lastSeq || 0));
+      advanceLastSeq(Math.max(summary.lastSeq || 0, feed.lastSeq || 0));
     } catch (err) {
       setFeedError(err.message || 'Could not load match state');
+    } finally {
+      setMatchReady(true);
     }
-  }, []);
+  }, [advanceLastSeq]);
 
   useEffect(() => {
     loadInitialMatch();
   }, [loadInitialMatch]);
 
   useEffect(() => {
-    const ws = new WebSocket(`${WS_BASE}/ws?matchId=${encodeURIComponent(MATCH_ID)}`);
+    if (!matchReady) return undefined;
 
-    ws.onopen = () => setWsStatus('open');
-    ws.onclose = () => setWsStatus('closed');
-    ws.onerror = () => setWsStatus('closed');
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'ball' && msg.ball) {
-          setMatch(msg.match);
-          setScoreboard(msg.scoreboard);
-          mergeBalls([msg.ball]);
-          setLastSeq((prev) => Math.max(prev, msg.ball.seq));
+    let cancelled = false;
+    let attempt = 0;
+    let ws = null;
+    let reconnectTimer = null;
+
+    function connect() {
+      if (cancelled) return;
+      setWsStatus('connecting');
+      const since = lastSeqRef.current;
+      const url = `${WS_BASE}/ws?matchId=${encodeURIComponent(MATCH_ID)}&since=${since}`;
+      ws = new WebSocket(url);
+
+      ws.onopen = () => {
+        if (cancelled) return;
+        attempt = 0;
+        setWsStatus('open');
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'ball' && msg.ball) {
+            if (msg.match) setMatch(msg.match);
+            if (msg.scoreboard) setScoreboard(msg.scoreboard);
+            mergeBalls([msg.ball]);
+            advanceLastSeq(msg.ball.seq);
+          } else if (msg.type === 'sync_complete') {
+            if (msg.match) setMatch(msg.match);
+            if (msg.scoreboard) setScoreboard(msg.scoreboard);
+            if (msg.lastSeq) advanceLastSeq(msg.lastSeq);
+          }
+        } catch {
+          // ignore malformed frames
         }
-      } catch {
-        // ignore malformed frames
-      }
-    };
+      };
+
+      ws.onclose = () => {
+        if (cancelled) return;
+        setWsStatus('closed');
+        const delay = Math.min(MAX_BACKOFF_MS, 500 * (2 ** attempt)) + Math.floor(Math.random() * 250);
+        attempt += 1;
+        reconnectTimer = setTimeout(connect, delay);
+      };
+
+      ws.onerror = () => {
+        ws?.close();
+      };
+    }
+
+    connect();
 
     return () => {
-      ws.close();
+      cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ws?.close();
     };
-  }, [mergeBalls]);
+  }, [matchReady, mergeBalls, advanceLastSeq]);
 
   async function handleSimulate(count) {
     setSimulating(true);
@@ -105,7 +154,7 @@ export default function App() {
       setScoreboard(data.scoreboard);
       mergeBalls(data.balls);
       if (data.ball?.seq) {
-        setLastSeq((prev) => Math.max(prev, data.ball.seq));
+        advanceLastSeq(data.ball.seq);
       }
     } catch (err) {
       setFeedError(err.message || 'Simulation failed');

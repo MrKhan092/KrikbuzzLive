@@ -1,5 +1,5 @@
 import { WebSocket, WebSocketServer } from 'ws';
-import { onBallSimulated } from '../services/matchService.js';
+import { getBallsSince, getMatchSummary, onBallSimulated } from '../services/matchService.js';
 
 const HEARTBEAT_MS = 30_000;
 
@@ -22,13 +22,28 @@ function removeClient(matchId, ws) {
   }
 }
 
-function parseConnectionParams(reqUrl = '/') {
+export function parseConnectionParams(reqUrl = '/') {
   const url = new URL(reqUrl, 'http://localhost');
   const pathMatch = url.pathname.match(/^\/ws\/matches\/([^/]+)\/?$/);
   const matchId = pathMatch?.[1] || url.searchParams.get('matchId') || 'demo';
+
+  const rawSince = url.searchParams.get('since');
+  let since = null;
+  let invalidSince = false;
+  if (rawSince !== null && rawSince !== '') {
+    const parsed = Number(rawSince);
+    if (!Number.isInteger(parsed) || parsed < 0) {
+      invalidSince = true;
+    } else {
+      since = parsed;
+    }
+  }
+
   return {
     pathname: url.pathname,
     matchId,
+    since,
+    invalidSince,
     url,
   };
 }
@@ -39,16 +54,65 @@ function isSupportedWsPath(pathname) {
     || /^\/ws\/matches\/[^/]+\/?$/.test(pathname);
 }
 
+function sendJson(ws, payload) {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Pure helper: merges replayed balls and live-buffered events into a strictly
+ * increasing, duplicate-free sequence list starting after `since`.
+ */
+export function buildOrderedReplayDelivery(since, replayedBalls = [], queuedLiveEvents = []) {
+  let lastSeq = since;
+  const toSend = [];
+
+  const sortedReplay = [...replayedBalls].sort((a, b) => a.seq - b.seq);
+  for (const ball of sortedReplay) {
+    if (ball.seq > lastSeq) {
+      lastSeq = ball.seq;
+      toSend.push({ kind: 'replay', seq: ball.seq, ball });
+    }
+  }
+
+  const sortedQueue = [...queuedLiveEvents].sort(
+    (a, b) => (a.ball?.seq ?? 0) - (b.ball?.seq ?? 0),
+  );
+  for (const event of sortedQueue) {
+    const seq = event.ball?.seq ?? 0;
+    if (seq > lastSeq) {
+      lastSeq = seq;
+      toSend.push({ kind: 'live', seq, payload: event });
+    }
+  }
+
+  return { toSend, lastSeq };
+}
+
 export function broadcastToMatch(matchId, payload) {
   const group = clientsByMatch.get(matchId);
   if (!group || group.size === 0) return 0;
 
-  const message = JSON.stringify(payload);
   let sent = 0;
 
   for (const client of group) {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(message);
+    if (client.readyState !== WebSocket.OPEN) continue;
+
+    if (payload.type === 'ball' && payload.ball) {
+      if (client.replaying) {
+        client.replayQueue.push(payload);
+        continue;
+      }
+      if (payload.ball.seq <= (client.lastSentSeq ?? -1)) {
+        continue;
+      }
+      client.lastSentSeq = payload.ball.seq;
+    }
+
+    if (sendJson(client, payload)) {
       sent += 1;
     }
   }
@@ -66,6 +130,60 @@ export function getConnectionStats() {
   return { total, byMatch };
 }
 
+async function replayMissedBalls(ws, matchId, since) {
+  try {
+    const [feed, summary] = await Promise.all([
+      getBallsSince(matchId, since),
+      getMatchSummary(matchId),
+    ]);
+
+    if (ws.readyState !== WebSocket.OPEN) return;
+
+    const { toSend, lastSeq } = buildOrderedReplayDelivery(
+      since,
+      feed.balls,
+      ws.replayQueue,
+    );
+
+    let replayedCount = 0;
+    for (const item of toSend) {
+      if (item.kind === 'replay') {
+        sendJson(ws, {
+          type: 'ball',
+          matchId,
+          replay: true,
+          ball: item.ball,
+          timestamp: new Date().toISOString(),
+        });
+        replayedCount += 1;
+      } else {
+        sendJson(ws, item.payload);
+      }
+    }
+
+    ws.lastSentSeq = lastSeq;
+    ws.replayQueue = [];
+    ws.replaying = false;
+
+    sendJson(ws, {
+      type: 'sync_complete',
+      matchId,
+      since,
+      replayedCount,
+      lastSeq: Math.max(lastSeq, summary.lastSeq || 0),
+      match: summary.match,
+      scoreboard: summary.scoreboard,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    ws.replaying = false;
+    ws.replayQueue = [];
+    const statusCode = err?.statusCode === 404 ? 1008 : 1011;
+    sendJson(ws, { type: 'error', error: err.message || 'Replay failed' });
+    ws.close(statusCode, 'Replay failed');
+  }
+}
+
 export function attachWebSocketServer(server) {
   const wss = new WebSocketServer({ noServer: true });
 
@@ -73,6 +191,7 @@ export function attachWebSocketServer(server) {
     broadcastToMatch(event.match.id, {
       type: 'ball',
       matchId: event.match.id,
+      replay: false,
       match: event.match,
       ball: event.ball,
       scoreboard: event.scoreboard,
@@ -95,9 +214,19 @@ export function attachWebSocketServer(server) {
   });
 
   wss.on('connection', (ws, req) => {
-    const { matchId } = parseConnectionParams(req.url);
+    const { matchId, since, invalidSince } = parseConnectionParams(req.url);
+
+    if (invalidSince) {
+      sendJson(ws, { type: 'error', error: 'since must be a non-negative integer' });
+      ws.close(1008, 'Invalid since parameter');
+      return;
+    }
+
     ws.isAlive = true;
     ws.matchId = matchId;
+    ws.replaying = since !== null;
+    ws.replayQueue = [];
+    ws.lastSentSeq = since !== null ? since : 0;
 
     addClient(matchId, ws);
 
@@ -113,12 +242,15 @@ export function attachWebSocketServer(server) {
       removeClient(matchId, ws);
     });
 
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
-        type: 'connected',
-        matchId,
-        timestamp: new Date().toISOString(),
-      }));
+    sendJson(ws, {
+      type: 'connected',
+      matchId,
+      since,
+      timestamp: new Date().toISOString(),
+    });
+
+    if (since !== null) {
+      replayMissedBalls(ws, matchId, since);
     }
   });
 
