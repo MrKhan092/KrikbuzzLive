@@ -6,6 +6,7 @@ import AuthPanel from './components/AuthPanel.jsx';
 import ScoreboardCard from './components/ScoreboardCard.jsx';
 import BallFeed from './components/BallFeed.jsx';
 import PredictionsPanel from './components/PredictionsPanel.jsx';
+import ChatPanel from './components/ChatPanel.jsx';
 
 const MATCH_ID = 'demo';
 const WS_BASE = (import.meta.env.VITE_WS_URL || 'ws://localhost:4000').replace(/\/$/, '');
@@ -28,6 +29,7 @@ export default function App() {
   const [match, setMatch] = useState(null);
   const [scoreboard, setScoreboard] = useState(null);
   const [balls, setBalls] = useState([]);
+  const [chatMessages, setChatMessages] = useState([]);
   const [lastSeq, setLastSeq] = useState(0);
   const [predictionRefresh, setPredictionRefresh] = useState(0);
   const [matchReady, setMatchReady] = useState(false);
@@ -61,16 +63,26 @@ export default function App() {
     });
   }, []);
 
+  const mergeChatMessage = useCallback((incoming) => {
+    if (!incoming) return;
+    setChatMessages((prev) => {
+      if (prev.some((m) => m.id === incoming.id)) return prev;
+      return [...prev, incoming].slice(-100);
+    });
+  }, []);
+
   const loadInitialMatch = useCallback(async () => {
     try {
       setFeedError('');
-      const [summary, feed] = await Promise.all([
+      const [summary, feed, chat] = await Promise.all([
         apiFetch(`/api/matches/${MATCH_ID}`),
         apiFetch(`/api/matches/${MATCH_ID}/balls?since=0`),
+        apiFetch(`/api/matches/${MATCH_ID}/chat?limit=50`),
       ]);
       setMatch(summary.match);
       setScoreboard(summary.scoreboard);
       setBalls(feed.balls);
+      setChatMessages(chat.messages || []);
       advanceLastSeq(Math.max(summary.lastSeq || 0, feed.lastSeq || 0));
     } catch (err) {
       setFeedError(err.message || 'Could not load match state');
@@ -115,6 +127,8 @@ export default function App() {
             setPredictionRefresh((n) => n + 1);
           } else if (msg.type === 'predictions_scored') {
             setPredictionRefresh((n) => n + 1);
+          } else if (msg.type === 'chat' && msg.message) {
+            mergeChatMessage(msg.message);
           } else if (msg.type === 'sync_complete') {
             if (msg.match) setMatch(msg.match);
             if (msg.scoreboard) setScoreboard(msg.scoreboard);
@@ -146,7 +160,7 @@ export default function App() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [matchReady, mergeBalls, advanceLastSeq]);
+  }, [matchReady, mergeBalls, mergeChatMessage, advanceLastSeq]);
 
   async function handleSimulate(count) {
     setSimulating(true);
@@ -232,21 +246,14 @@ export default function App() {
                 onSignIn={() => setActiveView('auth')}
               />
 
-              <section className="card">
-                <div className="card-header">
-                  <h2>Fan Chat</h2>
-                </div>
-                {isAuthenticated ? (
-                  <p className="muted">
-                    Rate-limited, moderated live fan chat arrives in Phase 5.
-                  </p>
-                ) : (
-                  <FanGate
-                    message="Sign in to chat with other fans watching live."
-                    onSignIn={() => setActiveView('auth')}
-                  />
-                )}
-              </section>
+              <ChatPanel
+                matchId={MATCH_ID}
+                messages={chatMessages}
+                isAuthenticated={isAuthenticated}
+                userId={user?.id}
+                onMessageSent={mergeChatMessage}
+                onSignIn={() => setActiveView('auth')}
+              />
             </div>
           </div>
         )}
