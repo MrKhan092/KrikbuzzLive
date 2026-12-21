@@ -8,6 +8,7 @@ import BallFeed from './components/BallFeed.jsx';
 import PredictionsPanel from './components/PredictionsPanel.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
 import AskPanel from './components/AskPanel.jsx';
+import InningsSummariesCard from './components/InningsSummariesCard.jsx';
 
 const MATCH_ID = 'demo';
 const WS_BASE = (import.meta.env.VITE_WS_URL || 'ws://localhost:4000').replace(/\/$/, '');
@@ -20,6 +21,7 @@ export default function App() {
   const [scoreboard, setScoreboard] = useState(null);
   const [balls, setBalls] = useState([]);
   const [chatMessages, setChatMessages] = useState([]);
+  const [summaries, setSummaries] = useState([]);
   const [lastSeq, setLastSeq] = useState(0);
   const [predictionRefresh, setPredictionRefresh] = useState(0);
   const [matchReady, setMatchReady] = useState(false);
@@ -61,18 +63,28 @@ export default function App() {
     });
   }, []);
 
+  const upsertSummary = useCallback((incoming) => {
+    if (!incoming) return;
+    setSummaries((prev) => {
+      const filtered = prev.filter((s) => s.loopNumber !== incoming.loopNumber);
+      return [incoming, ...filtered].sort((a, b) => b.loopNumber - a.loopNumber);
+    });
+  }, []);
+
   const loadInitialMatch = useCallback(async () => {
     try {
       setFeedError('');
-      const [summary, feed, chat] = await Promise.all([
+      const [summary, feed, chat, summaryList] = await Promise.all([
         apiFetch(`/api/matches/${MATCH_ID}`),
         apiFetch(`/api/matches/${MATCH_ID}/balls?since=0`),
         apiFetch(`/api/matches/${MATCH_ID}/chat?limit=50`),
+        apiFetch(`/api/matches/${MATCH_ID}/summaries`),
       ]);
       setMatch(summary.match);
       setScoreboard(summary.scoreboard);
       setBalls(feed.balls);
       setChatMessages(chat.messages || []);
+      setSummaries(summaryList.summaries || []);
       advanceLastSeq(Math.max(summary.lastSeq || 0, feed.lastSeq || 0));
     } catch (err) {
       setFeedError(err.message || 'Could not load match state');
@@ -127,6 +139,8 @@ export default function App() {
                 }
                 : ball
             )));
+          } else if (msg.type === 'innings_summary' && msg.summary) {
+            upsertSummary(msg.summary);
           } else if (msg.type === 'chat' && msg.message) {
             mergeChatMessage(msg.message);
           } else if (msg.type === 'sync_complete') {
@@ -160,7 +174,7 @@ export default function App() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [matchReady, mergeBalls, mergeChatMessage, advanceLastSeq]);
+  }, [matchReady, mergeBalls, mergeChatMessage, upsertSummary, advanceLastSeq]);
 
   async function handleSimulate(count) {
     setSimulating(true);
@@ -225,6 +239,8 @@ export default function App() {
                 isAuthenticated={isAuthenticated}
                 onSignIn={() => setActiveView('auth')}
               />
+
+              <InningsSummariesCard summaries={summaries} />
             </div>
 
             <div className="stack">

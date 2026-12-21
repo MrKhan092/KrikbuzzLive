@@ -3,6 +3,10 @@ import { requireAuth } from '../middleware/auth.js';
 import { getMatchSummary } from '../services/matchService.js';
 import { buildGroundedAnswerPlan } from '../domain/matchQA.js';
 import { generateWithGemini } from '../services/geminiClient.js';
+import {
+  generateSummaryForStoredLoop,
+  getInningsSummaries,
+} from '../services/summaryService.js';
 
 const router = Router();
 const MAX_QUESTION_LENGTH = 300;
@@ -71,6 +75,28 @@ router.post('/:matchId/ask', requireAuth, async (req, res, next) => {
       facts: plan.facts,
       source,
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/:matchId/summaries', async (req, res, next) => {
+  try {
+    const data = await getInningsSummaries(req.params.matchId);
+    return res.status(200).json(data);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/:matchId/summaries/:loopNumber', requireAuth, async (req, res, next) => {
+  try {
+    const loopNumber = Number(req.params.loopNumber);
+    if (!Number.isInteger(loopNumber) || loopNumber < 1) {
+      return res.status(400).json({ error: 'loopNumber must be a positive integer' });
+    }
+    const summary = await generateSummaryForStoredLoop(req.params.matchId, loopNumber);
+    return res.status(200).json({ summary });
   } catch (err) {
     return next(err);
   }
