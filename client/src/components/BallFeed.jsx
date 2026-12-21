@@ -57,7 +57,12 @@ export default function BallFeed({ balls }) {
                 <div className="feed-body">
                   <div className="feed-meta">
                     <strong>{ball.bowler}</strong> to <strong>{ball.batsman}</strong>
-                    <span className="seq-tag">#{ball.seq} · Loop {ball.loopNumber}</span>
+                    <span className="seq-tag">
+                      {ball.commentaryStatus === 'generated' && (
+                        <span className="ai-tag">AI</span>
+                      )}
+                      #{ball.seq} · Loop {ball.loopNumber}
+                    </span>
                   </div>
                   <p className="feed-text">
                     {ball.commentary || defaultDescription(ball)}

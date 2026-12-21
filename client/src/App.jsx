@@ -127,6 +127,16 @@ export default function App() {
             setPredictionRefresh((n) => n + 1);
           } else if (msg.type === 'predictions_scored') {
             setPredictionRefresh((n) => n + 1);
+          } else if (msg.type === 'commentary' && msg.seq) {
+            setBalls((prev) => prev.map((ball) => (
+              ball.seq === msg.seq
+                ? {
+                  ...ball,
+                  commentary: msg.commentary,
+                  commentaryStatus: msg.commentaryStatus,
+                }
+                : ball
+            )));
           } else if (msg.type === 'chat' && msg.message) {
             mergeChatMessage(msg.message);
           } else if (msg.type === 'sync_complete') {

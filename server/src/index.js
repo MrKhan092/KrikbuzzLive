@@ -4,10 +4,12 @@ import { env } from './config/env.js';
 import { closePool } from './db/pool.js';
 import { attachWebSocketServer } from './ws/wsServer.js';
 import { registerPredictionListeners } from './services/predictionService.js';
+import { registerCommentaryListeners } from './services/commentaryService.js';
 
 const server = http.createServer(app);
 const wsServer = attachWebSocketServer(server);
 const unsubscribePredictions = registerPredictionListeners();
+const unsubscribeCommentary = registerCommentaryListeners();
 
 server.listen(env.port, () => {
   console.log(`Krikbuzz server listening on http://localhost:${env.port}`);
@@ -17,6 +19,7 @@ server.listen(env.port, () => {
 async function shutdown(signal) {
   console.log(`${signal} received, shutting down...`);
   unsubscribePredictions();
+  unsubscribeCommentary();
   wsServer.close();
   server.close(async () => {
     await closePool();
