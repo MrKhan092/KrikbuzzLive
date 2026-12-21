@@ -8,6 +8,7 @@
     "dev": "node --watch src/index.js",
     "db:migrate": "node src/db/migrate.js",
     "db:seed-admin": "node src/db/seedAdmin.js",
+    "test:ws-load": "node scripts/loadTestWs.js",
     "test": "node --test"
   },
   "dependencies": {
