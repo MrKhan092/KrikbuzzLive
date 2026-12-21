@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { env } from './config/env.js';
 import authRouter from './routes/auth.js';
+import matchesRouter from './routes/matches.js';
 
 const app = express();
 
@@ -29,6 +30,7 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api/matches', matchesRouter);
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });

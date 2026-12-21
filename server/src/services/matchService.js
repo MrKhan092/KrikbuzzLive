@@ -1,0 +1,153 @@
+import { withTransaction } from '../db/pool.js';
+import { calculateScoreboard, normalizeBall } from '../domain/scoreboard.js';
+import {
+  buildInningsStatsSnapshot,
+  generateNextBallSpec,
+  isLoopComplete,
+} from '../domain/simulator.js';
+
+const listeners = new Set();
+
+/**
+ * Subscribe to committed ball events (used by WebSocket, predictions, and AI).
+ */
+export function onBallSimulated(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function emitBallSimulated(event) {
+  for (const listener of listeners) {
+    try {
+      const result = listener(event);
+      if (result && typeof result.catch === 'function') {
+        result.catch((err) => console.error('Ball listener error:', err));
+      }
+    } catch (err) {
+      console.error('Ball listener error:', err);
+    }
+  }
+}
+
+export async function simulateNextBall(matchId = 'demo') {
+  const event = await withTransaction(async (client) => {
+    const matchRes = await client.query(
+      'SELECT * FROM matches WHERE id = $1 FOR UPDATE',
+      [matchId],
+    );
+    const match = matchRes.rows[0];
+    if (!match) {
+      const err = new Error(`Match '${matchId}' not found`);
+      err.statusCode = 404;
+      throw err;
+    }
+
+    let activeLoop = Number(match.loop_number);
+    let loopBallsRes = await client.query(
+      `SELECT * FROM balls
+       WHERE match_id = $1 AND loop_number = $2
+       ORDER BY seq ASC`,
+      [matchId, activeLoop],
+    );
+    let loopBalls = loopBallsRes.rows;
+    let currentBoard = calculateScoreboard(loopBalls);
+
+    let loopRolledOver = false;
+    let completedLoop = null;
+    let completedLoopStats = null;
+
+    if (isLoopComplete(currentBoard, match)) {
+      completedLoop = activeLoop;
+      completedLoopStats = buildInningsStatsSnapshot(currentBoard, completedLoop);
+
+      await client.query(
+        `INSERT INTO innings_summaries (match_id, loop_number, stats, status)
+         VALUES ($1, $2, $3::jsonb, 'pending')
+         ON CONFLICT (match_id, loop_number) DO NOTHING`,
+        [matchId, completedLoop, JSON.stringify(completedLoopStats)],
+      );
+
+      activeLoop += 1;
+      await client.query(
+        'UPDATE matches SET loop_number = $1, updated_at = NOW() WHERE id = $2',
+        [activeLoop, matchId],
+      );
+
+      match.loop_number = activeLoop;
+      loopBalls = [];
+      currentBoard = calculateScoreboard([]);
+      loopRolledOver = true;
+    }
+
+    // Global monotonic seq that keeps increasing across restarts and loops
+    const seqRes = await client.query('SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM balls');
+    const nextSeq = Number(seqRes.rows[0].next_seq);
+
+    const spec = generateNextBallSpec(loopBalls);
+
+    const insertRes = await client.query(
+      `INSERT INTO balls (
+        seq, match_id, loop_number, over_number, ball_in_over,
+        batsman, non_striker, bowler, outcome,
+        runs_off_bat, extras, extra_type, is_legal_ball,
+        is_wicket, wicket_type, dismissed_batter, commentary_status
+      ) VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, $12, $13,
+        $14, $15, $16, 'pending'
+      )
+      RETURNING *`,
+      [
+        nextSeq,
+        matchId,
+        activeLoop,
+        spec.overNumber,
+        spec.ballInOver,
+        spec.batsman,
+        spec.nonStriker,
+        spec.bowler,
+        spec.outcome,
+        spec.runsOffBat,
+        spec.extras,
+        spec.extraType,
+        spec.isLegalBall,
+        spec.isWicket,
+        spec.wicketType,
+        spec.dismissedBatter,
+      ],
+    );
+
+    const savedRow = insertRes.rows[0];
+    const updatedBalls = [...loopBalls, savedRow];
+    const updatedScoreboard = calculateScoreboard(updatedBalls);
+
+    const justCompletedOver = spec.isLegalBall && spec.ballInOver === 6
+      ? updatedScoreboard.overSummaries.find((o) => o.overNumber === spec.overNumber) || null
+      : null;
+
+    await client.query('UPDATE matches SET updated_at = NOW() WHERE id = $1', [matchId]);
+
+    return {
+      match: {
+        id: match.id,
+        title: match.title,
+        battingTeam: match.batting_team,
+        bowlingTeam: match.bowling_team,
+        totalOvers: Number(match.total_overs),
+        maxWickets: Number(match.max_wickets),
+        loopNumber: activeLoop,
+        status: match.status,
+      },
+      ball: normalizeBall(savedRow),
+      scoreboard: updatedScoreboard,
+      justCompletedOver,
+      loopRolledOver,
+      completedLoop,
+      completedLoopStats,
+    };
+  });
+
+  emitBallSimulated(event);
+  return event;
+}
