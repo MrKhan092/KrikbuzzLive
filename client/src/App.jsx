@@ -5,6 +5,7 @@ import Navbar from './components/Navbar.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import ScoreboardCard from './components/ScoreboardCard.jsx';
 import BallFeed from './components/BallFeed.jsx';
+import PredictionsPanel from './components/PredictionsPanel.jsx';
 
 const MATCH_ID = 'demo';
 const WS_BASE = (import.meta.env.VITE_WS_URL || 'ws://localhost:4000').replace(/\/$/, '');
@@ -22,12 +23,13 @@ function FanGate({ message, onSignIn }) {
 }
 
 export default function App() {
-  const { loading, isAuthenticated, isAdmin } = useAuth();
+  const { user, loading, isAuthenticated, isAdmin } = useAuth();
   const [activeView, setActiveView] = useState('match');
   const [match, setMatch] = useState(null);
   const [scoreboard, setScoreboard] = useState(null);
   const [balls, setBalls] = useState([]);
   const [lastSeq, setLastSeq] = useState(0);
+  const [predictionRefresh, setPredictionRefresh] = useState(0);
   const [matchReady, setMatchReady] = useState(false);
   const [wsStatus, setWsStatus] = useState('connecting');
   const [feedError, setFeedError] = useState('');
@@ -110,10 +112,14 @@ export default function App() {
             if (msg.scoreboard) setScoreboard(msg.scoreboard);
             mergeBalls([msg.ball]);
             advanceLastSeq(msg.ball.seq);
+            setPredictionRefresh((n) => n + 1);
+          } else if (msg.type === 'predictions_scored') {
+            setPredictionRefresh((n) => n + 1);
           } else if (msg.type === 'sync_complete') {
             if (msg.match) setMatch(msg.match);
             if (msg.scoreboard) setScoreboard(msg.scoreboard);
             if (msg.lastSeq) advanceLastSeq(msg.lastSeq);
+            setPredictionRefresh((n) => n + 1);
           }
         } catch {
           // ignore malformed frames
@@ -218,21 +224,13 @@ export default function App() {
             </div>
 
             <div className="stack">
-              <section className="card">
-                <div className="card-header">
-                  <h2>Over Predictions &amp; Leaderboard</h2>
-                </div>
-                {isAuthenticated ? (
-                  <p className="muted">
-                    Guess runs per over (0-5, 6-10, 11+) and climb the leaderboard in Phase 4.
-                  </p>
-                ) : (
-                  <FanGate
-                    message="Sign in to lock in over predictions and earn points."
-                    onSignIn={() => setActiveView('auth')}
-                  />
-                )}
-              </section>
+              <PredictionsPanel
+                matchId={MATCH_ID}
+                isAuthenticated={isAuthenticated}
+                userId={user?.id}
+                refreshSignal={predictionRefresh}
+                onSignIn={() => setActiveView('auth')}
+              />
 
               <section className="card">
                 <div className="card-header">
