@@ -28,50 +28,54 @@ function defaultDescription(ball) {
   return `${ball.batsman} takes ${ball.totalRuns} run${ball.totalRuns > 1 ? 's' : ''} off ${ball.bowler}.`;
 }
 
-export default function BallFeed({ balls }) {
-  const ordered = [...balls].sort((a, b) => b.seq - a.seq);
+// Newest first, split into overs
+function groupByOver(balls) {
+  const groups = [];
+  for (const ball of [...balls].sort((a, b) => b.seq - a.seq)) {
+    const key = `${ball.loopNumber}-${ball.overNumber}`;
+    if (groups.at(-1)?.key !== key) groups.push({ key, over: ball.overNumber, balls: [] });
+    groups.at(-1).balls.push(ball);
+  }
+  return groups;
+}
 
+export default function BallFeed({ balls }) {
   return (
     <section className="card">
       <div className="card-header">
-        <h2>Ball-by-Ball Commentary</h2>
-        <span className="muted">{ordered.length} balls</span>
+        <h2>Ball by ball</h2>
       </div>
 
-      {ordered.length === 0 ? (
-        <p className="muted">
-          No balls yet. The next one is on its way.
-        </p>
+      {balls.length === 0 ? (
+        <p className="muted">No balls yet. The next one is on its way.</p>
       ) : (
-        <ul className="ball-feed">
-          {ordered.map((ball) => {
-            const badge = badgeForBall(ball);
-            return (
-              <li key={ball.seq} className="feed-item">
-                <div className="feed-left">
-                  <span className={badge.cls}>{badge.label}</span>
-                  <span className="feed-over">
-                    {ball.overNumber - 1}.{ball.ballInOver}
-                  </span>
-                </div>
-                <div className="feed-body">
-                  <div className="feed-meta">
-                    <strong>{ball.bowler}</strong> to <strong>{ball.batsman}</strong>
-                    <span className="seq-tag">
-                      {ball.commentaryStatus === 'generated' && (
-                        <span className="ai-tag">AI</span>
-                      )}
-                      #{ball.seq} · Loop {ball.loopNumber}
-                    </span>
-                  </div>
-                  <p className="feed-text">
-                    {ball.commentary || defaultDescription(ball)}
-                  </p>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="ball-feed" tabIndex={0} role="region" aria-label="Commentary">
+          {groupByOver(balls).map((group) => (
+            <div key={group.key}>
+              <h3 className="over-head">Over {group.over}</h3>
+              <ul>
+                {group.balls.map((ball) => {
+                  const badge = badgeForBall(ball);
+                  return (
+                    <li key={ball.seq} className={`feed-item ${badge.cls.replace('ball-pill', '').trim()}`}>
+                      <div className="feed-left">
+                        <span className={badge.cls.replace('ball-pill', 'chip')}>{badge.label}</span>
+                        <span className="feed-over">{ball.overNumber - 1}.{ball.ballInOver}</span>
+                      </div>
+                      <div>
+                        <p className="feed-text">{ball.commentary || defaultDescription(ball)}</p>
+                        <p className="feed-meta">
+                          {ball.bowler} to {ball.batsman}
+                          {ball.commentaryStatus === 'generated' && <span className="ai-tag">AI</span>}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       )}
     </section>
   );
