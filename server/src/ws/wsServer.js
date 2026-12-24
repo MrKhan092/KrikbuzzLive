@@ -116,7 +116,7 @@ export function receiveFromBus({ matchId, payload }) {
         const feed = await getBallsSince(matchId, last);
         for (const ball of feed.balls) {
           if (ball.seq < payload.ball.seq) {
-            deliverToMatch(matchId, { type: 'ball', matchId, ball, replay: true });
+            deliverToMatch(matchId, { type: 'ball', seq: ball.seq, matchId, ball, replay: true });
           }
         }
       }
@@ -183,7 +183,7 @@ async function replayMissedBalls(ws, matchId, since) {
     for (const item of toSend) {
       if (item.kind === 'replay') {
         sendJson(ws, {
-          type: 'ball',
+          type: 'ball', seq: item.ball.seq,
           matchId,
           replay: true,
           ball: item.ball,
@@ -223,7 +223,7 @@ export function attachWebSocketServer(server) {
 
   const unsubscribeBall = onBallSimulated((event) => {
     broadcastToMatch(event.match.id, {
-      type: 'ball',
+      type: 'ball', seq: event.ball.seq,
       matchId: event.match.id,
       replay: false,
       match: event.match,

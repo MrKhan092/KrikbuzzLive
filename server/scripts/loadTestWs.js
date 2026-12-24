@@ -67,6 +67,7 @@ function connectClient(id, since, ballStartTimes, latencySamples) {
 
     ws.on('message', (raw) => {
       const msg = JSON.parse(raw.toString());
+      if (msg.type === 'ball' && !Number.isInteger(msg.seq)) throw new Error('ball message without top-level seq');
       if (msg.type === 'ball' && msg.ball) {
         const seq = msg.ball.seq;
         if (state.seen.has(seq)) {
