@@ -76,7 +76,7 @@ export default function PredictionsPanel({
         method: 'POST',
         body: { innings: 1, over: currentOverNum, bucket: selectedBucket },
       });
-      setSuccess(`Locked in ${selectedBucket} for Over ${currentOverNum} (Loop #${activeLoop}).`);
+      setSuccess(`Locked in ${selectedBucket} for Over ${currentOverNum} (innings ${activeLoop}).`);
       await loadMyPredictions();
     } catch (err) {
       setError(err.message || 'Could not save prediction');
@@ -90,7 +90,7 @@ export default function PredictionsPanel({
     <section className="card">
       <div className="card-header">
         <h2>Predictions</h2>
-        <span className="muted">10 exact · 3 near</span>
+        <span className="muted">10 points exact, 3 near</span>
       </div>
 
       <div className="auth-tabs" role="tablist">
@@ -127,7 +127,7 @@ export default function PredictionsPanel({
             <form onSubmit={handleSubmit} className="pred-form">
               <p className="muted" aria-live="polite">
                 {currentOverNum
-                  ? `Next over: ${currentOverNum} (Loop #${activeLoop})`
+                  ? `How many runs will over ${currentOverNum} bring?`
                   : 'No over is open right now.'}
               </p>
 
@@ -178,7 +178,7 @@ export default function PredictionsPanel({
                     return (
                       <li key={pred.id} className="compact-item">
                         <span>
-                          L{pred.loopNumber} · Ov {pred.overNumber} — <strong>{pred.bucket}</strong>
+                          Innings {pred.loopNumber}, over {pred.overNumber}: <strong>{pred.bucket}</strong>
                         </span>
                         <span className={badge.cls}>{badge.label}</span>
                       </li>
@@ -202,7 +202,7 @@ export default function PredictionsPanel({
                 <span className="rank-num">#{entry.rank}</span>
                 {entry.name}
                 <span className="muted-inline">
-                  {entry.exactHits} exact · {entry.nearMisses} near
+                  {entry.exactHits} exact, {entry.nearMisses} near
                 </span>
               </span>
               <strong>{entry.points} pts</strong>

@@ -62,8 +62,8 @@ export default function AskPanel({ matchId, isAuthenticated, onSignIn }) {
   return (
     <section className="card">
       <div className="card-header">
-        <h2>Ask the Match (AI)</h2>
-        <span className="muted">Grounded in DB stats</span>
+        <h2>Ask the match</h2>
+        <span className="muted">Answers from this innings</span>
       </div>
 
       {!isAuthenticated ? (

@@ -1,4 +1,4 @@
-const CACHE = 'krikbuzz-shell-v2';
+const CACHE = 'krikbuzz-shell-v3';
 
 // Save the page and its scripts and styles on the first visit
 self.addEventListener('install', (event) => {

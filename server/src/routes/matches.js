@@ -3,6 +3,7 @@ import { requireAdmin } from '../middleware/auth.js';
 import {
   getBallsSince,
   getMatchSummary,
+  listMatches,
   simulateNextBall,
 } from '../services/matchService.js';
 
@@ -19,6 +20,14 @@ function parseSince(rawSince) {
   }
   return value;
 }
+
+router.get('/', async (_req, res, next) => {
+  try {
+    res.json({ matches: await listMatches() });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/:matchId', async (req, res, next) => {
   try {

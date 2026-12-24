@@ -24,7 +24,8 @@ export default function ChatPanel({
   const listEndRef = useRef(null);
 
   useEffect(() => {
-    listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const list = listEndRef.current?.parentElement;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages.length]);
 
   async function handleSend(e) {
