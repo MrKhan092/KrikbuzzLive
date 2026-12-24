@@ -43,6 +43,11 @@ function serializeMatch(row) {
   };
 }
 
+export async function listMatches() {
+  const { rows } = await query('SELECT * FROM matches ORDER BY id');
+  return rows.map(serializeMatch);
+}
+
 export async function getMatchSummary(matchId = 'demo') {
   const matchRes = await query('SELECT * FROM matches WHERE id = $1', [matchId]);
   const matchRow = matchRes.rows[0];
