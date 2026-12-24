@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { getMatchSummary } from '../services/matchService.js';
-import { buildGroundedAnswerPlan } from '../domain/matchQA.js';
+import { buildGroundedAnswerPlan, numbersAreGrounded } from '../domain/matchQA.js';
 import { generateWithGemini } from '../services/geminiClient.js';
 import {
   generateSummaryForStoredLoop,
@@ -59,7 +59,7 @@ router.post('/:matchId/ask', requireAuth, async (req, res, next) => {
         timeoutMs: 6_000,
       });
 
-      if (generated) {
+      if (generated && numbersAreGrounded(generated, plan.facts, plan.fallbackAnswer, question)) {
         answer = generated.trim();
         source = 'gemini';
       }

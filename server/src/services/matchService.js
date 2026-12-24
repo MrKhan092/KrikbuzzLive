@@ -107,7 +107,17 @@ export async function getBallsSince(matchId = 'demo', since = 0) {
   };
 }
 
-export async function simulateNextBall(matchId = 'demo') {
+let simulationQueue = Promise.resolve();
+
+// The auto simulator and the admin endpoint share one queue, so balls are
+// saved and broadcast strictly in seq order.
+export function simulateNextBall(matchId = 'demo') {
+  const result = simulationQueue.then(() => saveAndEmitNextBall(matchId));
+  simulationQueue = result.catch(() => {});
+  return result;
+}
+
+async function saveAndEmitNextBall(matchId) {
   const event = await withTransaction(async (client) => {
     const matchRes = await client.query(
       'SELECT * FROM matches WHERE id = $1 FOR UPDATE',

@@ -10,7 +10,10 @@ const router = Router();
 
 router.post('/:matchId/predictions', requireAuth, async (req, res, next) => {
   try {
-    const overNumber = Number(req.body?.overNumber);
+    if (Number(req.body?.innings) !== 1) {
+      return res.status(400).json({ error: 'innings must be 1' });
+    }
+    const overNumber = Number(req.body?.over);
     const bucket = typeof req.body?.bucket === 'string' ? req.body.bucket.trim() : '';
 
     const prediction = await createPrediction({

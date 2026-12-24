@@ -1,4 +1,6 @@
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+// A deployed build talks to the server it was loaded from
+const API_BASE = (import.meta.env.VITE_API_URL
+  || (import.meta.env.PROD ? window.location.origin : 'http://localhost:4000')).replace(/\/$/, '');
 
 export const TOKEN_KEY = 'krikbuzz_token';
 

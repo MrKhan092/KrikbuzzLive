@@ -41,3 +41,13 @@ export function isOverLocked(loopBalls = [], overNumber) {
     return ballOver >= overNumber;
   });
 }
+
+/**
+ * The single over fans may predict: the one after the latest started over.
+ * Once an innings is finished, that is over 1 of the next loop.
+ */
+export function nextPredictableOver({ loopNumber, highestStartedOver, inningsOver, totalOvers }) {
+  if (inningsOver) return { loopNumber: loopNumber + 1, overNumber: 1 };
+  const overNumber = highestStartedOver + 1;
+  return { loopNumber, overNumber: overNumber <= totalOvers ? overNumber : null };
+}

@@ -11,7 +11,18 @@ import AskPanel from './components/AskPanel.jsx';
 import InningsSummariesCard from './components/InningsSummariesCard.jsx';
 
 const MATCH_ID = 'demo';
-const WS_BASE = (import.meta.env.VITE_WS_URL || 'ws://localhost:4000').replace(/\/$/, '');
+const WS_BASE = (import.meta.env.VITE_WS_URL
+  || (import.meta.env.PROD ? window.location.origin.replace(/^http/, 'ws') : 'ws://localhost:4000')).replace(/\/$/, '');
+const MAX_BALLS = 120;
+const CACHE_KEY = 'krikbuzz_scorecard';
+
+function readCache() {
+  try {
+    return JSON.parse(localStorage.getItem(CACHE_KEY));
+  } catch {
+    return null;
+  }
+}
 const MAX_BACKOFF_MS = 10_000;
 
 export default function App() {
@@ -26,8 +37,10 @@ export default function App() {
   const [predictionRefresh, setPredictionRefresh] = useState(0);
   const [matchReady, setMatchReady] = useState(false);
   const [wsStatus, setWsStatus] = useState('connecting');
+  const [notice, setNotice] = useState('');
   const [feedError, setFeedError] = useState('');
   const [simulating, setSimulating] = useState(false);
+  const [stale, setStale] = useState(false);
 
   const lastSeqRef = useRef(0);
 
@@ -51,7 +64,7 @@ export default function App() {
           changed = true;
         }
       }
-      return changed ? next : prev;
+      return changed ? next.slice(-MAX_BALLS) : prev;
     });
   }, []);
 
@@ -74,9 +87,10 @@ export default function App() {
   const loadInitialMatch = useCallback(async () => {
     try {
       setFeedError('');
-      const [summary, feed, chat, summaryList] = await Promise.all([
-        apiFetch(`/api/matches/${MATCH_ID}`),
-        apiFetch(`/api/matches/${MATCH_ID}/balls?since=0`),
+      const summary = await apiFetch(`/api/matches/${MATCH_ID}`);
+      const recentSince = Math.max(0, (summary.lastSeq || 0) - 60);
+      const [feed, chat, summaryList] = await Promise.all([
+        apiFetch(`/api/matches/${MATCH_ID}/balls?since=${recentSince}`),
         apiFetch(`/api/matches/${MATCH_ID}/chat?limit=50`),
         apiFetch(`/api/matches/${MATCH_ID}/summaries`),
       ]);
@@ -86,8 +100,17 @@ export default function App() {
       setChatMessages(chat.messages || []);
       setSummaries(summaryList.summaries || []);
       advanceLastSeq(Math.max(summary.lastSeq || 0, feed.lastSeq || 0));
+      setStale(false);
     } catch (err) {
-      setFeedError(err.message || 'Could not load match state');
+      const saved = readCache();
+      if (saved) {
+        setMatch(saved.match);
+        setScoreboard(saved.scoreboard);
+        setBalls(saved.balls);
+        setStale(true);
+      } else {
+        setFeedError(err.message || 'Could not load match state');
+      }
     } finally {
       setMatchReady(true);
     }
@@ -97,8 +120,28 @@ export default function App() {
     loadInitialMatch();
   }, [loadInitialMatch]);
 
+  // Offline: keep trying until the live match can be loaded again
   useEffect(() => {
-    if (!matchReady) return undefined;
+    if (!stale) return undefined;
+    const timer = setInterval(loadInitialMatch, 10_000);
+    window.addEventListener('online', loadInitialMatch);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', loadInitialMatch);
+    };
+  }, [stale, loadInitialMatch]);
+
+  useEffect(() => {
+    if (stale || !match || !scoreboard) return;
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ match, scoreboard, balls: balls.slice(-60) }));
+    } catch {
+      // storage may be full or blocked
+    }
+  }, [stale, match, scoreboard, balls]);
+
+  useEffect(() => {
+    if (!matchReady || stale) return undefined;
 
     let cancelled = false;
     let attempt = 0;
@@ -126,7 +169,14 @@ export default function App() {
             if (msg.scoreboard) setScoreboard(msg.scoreboard);
             mergeBalls([msg.ball]);
             advanceLastSeq(msg.ball.seq);
-            setPredictionRefresh((n) => n + 1);
+            // Picks only change at the start and end of an over
+            if (msg.ball.ballInOver === 1 || msg.ball.ballInOver === 6 || msg.loopRolledOver) {
+              setPredictionRefresh((n) => n + 1);
+            }
+            if (msg.loopRolledOver && msg.match?.loopNumber) {
+              setNotice(`New innings started — Loop #${msg.match.loopNumber} (seq continues seamlessly).`);
+              setTimeout(() => setNotice(''), 6000);
+            }
           } else if (msg.type === 'predictions_scored') {
             setPredictionRefresh((n) => n + 1);
           } else if (msg.type === 'commentary' && msg.seq) {
@@ -174,7 +224,7 @@ export default function App() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [matchReady, mergeBalls, mergeChatMessage, upsertSummary, advanceLastSeq]);
+  }, [matchReady, stale, mergeBalls, mergeChatMessage, upsertSummary, advanceLastSeq]);
 
   async function handleSimulate(count) {
     setSimulating(true);
@@ -217,10 +267,39 @@ export default function App() {
         ) : (
           <div className="match-grid">
             <div className="stack">
-              {feedError && (
-                <p className="alert error" role="alert">
-                  {feedError}
+              {wsStatus === 'closed' && (
+                <p className="alert warning" role="status">
+                  Connection dropped — reconnecting and replaying any missed balls…
                 </p>
+              )}
+
+              {notice && (
+                <p className="alert success" role="status">
+                  {notice}
+                </p>
+              )}
+
+              {stale && (
+                <p className="alert warning" role="status">
+                  You are offline. Showing the last saved scorecard.
+                </p>
+              )}
+
+              {!matchReady && (
+                <p className="alert success" role="status">Loading the match…</p>
+              )}
+
+              {feedError && (
+                <div className="alert error alert-row" role="alert">
+                  <span>{feedError}</span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={loadInitialMatch}
+                  >
+                    Retry
+                  </button>
+                </div>
               )}
 
               <ScoreboardCard

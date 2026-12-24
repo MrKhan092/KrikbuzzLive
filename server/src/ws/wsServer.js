@@ -1,5 +1,6 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { getBallsSince, getMatchSummary, onBallSimulated } from '../services/matchService.js';
+import { isBusEnabled, publish } from '../services/bus.js';
 
 const HEARTBEAT_MS = 30_000;
 
@@ -92,7 +93,40 @@ export function buildOrderedReplayDelivery(since, replayedBalls = [], queuedLive
   return { toSend, lastSeq };
 }
 
+/** Sends to every fan, on this server and (with Redis) on all the others. */
 export function broadcastToMatch(matchId, payload) {
+  if (!isBusEnabled()) return deliverToMatch(matchId, payload);
+  publish({ matchId, payload }).catch((err) => {
+    console.error('Redis publish failed:', err.message);
+    deliverToMatch(matchId, payload);
+  });
+  return 0;
+}
+
+// Messages from Redis are handled one at a time. If a ball number was skipped,
+// the missing balls are read from the database first, so fans never see a gap.
+const lastDelivered = new Map();
+let busQueue = Promise.resolve();
+
+export function receiveFromBus({ matchId, payload }) {
+  busQueue = busQueue.then(async () => {
+    if (payload.type === 'ball') {
+      const last = lastDelivered.get(matchId);
+      if (last !== undefined && payload.ball.seq > last + 1) {
+        const feed = await getBallsSince(matchId, last);
+        for (const ball of feed.balls) {
+          if (ball.seq < payload.ball.seq) {
+            deliverToMatch(matchId, { type: 'ball', matchId, ball, replay: true });
+          }
+        }
+      }
+      lastDelivered.set(matchId, Math.max(last ?? 0, payload.ball.seq));
+    }
+    deliverToMatch(matchId, payload);
+  }).catch((err) => console.error('Bus delivery failed:', err.message));
+}
+
+function deliverToMatch(matchId, payload) {
   const group = clientsByMatch.get(matchId);
   if (!group || group.size === 0) return 0;
 

@@ -35,7 +35,7 @@ export default function ScoreboardCard({
       </div>
 
       <div className="scoreboard-hero">
-        <div className="score-figure">
+        <div className="score-figure" aria-live="polite" aria-atomic="true">
           {runs}/{wickets}
         </div>
         <div className="score-meta">

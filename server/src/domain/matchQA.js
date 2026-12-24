@@ -15,6 +15,30 @@ function matchPlayer(lowerQuestion, players = []) {
   return null;
 }
 
+// Every word in a question must be one we understand. Anything else (an unknown
+// player, "required", "captain", "yesterday") means the data can't answer it.
+const VOCABULARY = new Set(`a about all who take or an and any are at away ball balls bat bats batsman batter batting been best biggest boundaries
+boundary bowl bowled bowler bowling bowls by can conceded crr current currently did do does doing economy expensive extra extras
+fall fallen far four fours from gave give given got happened has have he him his highest hit hits how in innings is it just last
+latest leading lost made many match me most much no noball noballs now of off on out over overs played please previous rate run
+runs score scored scorer scoring show six sixes so status strike summary taken tell that the their them there this to took top
+total was were what which who take taking or whom wicket wickets wide wides with s whats hows been`.split(/\s+/));
+
+function hasUnknownWords(question, players) {
+  const names = new Set(players.flatMap((p) => p.name.toLowerCase().split(/\s+/)));
+  return question
+    .replace(/no-ball/g, 'noball')
+    .split(/[^a-z0-9]+/)
+    .some((word) => word && !/^\d+$/.test(word) && !VOCABULARY.has(word) && !names.has(word));
+}
+
+/** True only if every number in the text also appears in the verified facts. */
+export function numbersAreGrounded(text, ...sources) {
+  const numbers = (value) => (String(value).match(/\d+(\.\d+)?/g) || []).map(Number);
+  const allowed = new Set(sources.flatMap((s) => numbers(typeof s === 'string' ? s : JSON.stringify(s))));
+  return numbers(text).every((n) => allowed.has(n));
+}
+
 function unknownPlan(reason = "I don't know based on the current match data.") {
   return {
     intent: 'unknown',
@@ -34,13 +58,36 @@ export function buildGroundedAnswerPlan(question, { match, scoreboard }) {
     return unknownPlan('Please ask a question about the current match.');
   }
 
-  // Explicitly refuse future predictions, weather, trivia, or outside-match queries
-  if (/(weather|rain|pitch report|world cup|next year|201\d|202\d|who will win|predict the winner|capital of|president|recipe|stock|bitcoin)/.test(q)) {
+  const players = [...(scoreboard?.batting ?? []), ...(scoreboard?.bowling ?? [])];
+
+  // Only the current innings is answerable
+  if (/(last|previous)\s+(match|innings|game)/.test(q) || hasUnknownWords(q, players)) {
     return unknownPlan();
   }
 
   const hasBalls = (scoreboard?.totalDeliveries ?? 0) > 0;
   const matchName = match ? `${match.battingTeam} vs ${match.bowlingTeam}` : 'demo match';
+
+  // A named player: answer about that player only, never with team totals
+  const batter = matchPlayer(q, scoreboard.batting);
+  const bowler = matchPlayer(q, scoreboard.bowling);
+  if (batter || bowler) {
+    const asksBowling = /(wicket|bowl|econom|conceded|gave)/.test(q);
+    const asksBatting = /(score|bat|four|six|boundar|strike|\bruns?\b)/.test(q) && !asksBowling;
+    if (asksBowling && !bowler) return unknownPlan(`${batter.name} has not bowled in this innings.`);
+    if (asksBatting && !batter) return unknownPlan(`${bowler.name} has not batted in this innings.`);
+    const facts = {};
+    const parts = [];
+    if (batter && !asksBowling) {
+      facts.batting = batter;
+      parts.push(`${batter.name} has scored ${batter.runs} (${batter.balls} balls, ${batter.fours} fours, ${batter.sixes} sixes, ${batter.out ? 'out' : 'not out'})`);
+    }
+    if (bowler && !asksBatting) {
+      facts.bowling = bowler;
+      parts.push(`${bowler.name} has bowled ${bowler.overs} overs for ${bowler.wickets}/${bowler.runsConceded} (econ ${bowler.economy})`);
+    }
+    return { intent: 'player_stats', known: true, facts, fallbackAnswer: `${parts.join('. ')}.` };
+  }
 
   // Specific over lookup: e.g. "runs in over 3" / "over 2"
   const overMatch = q.match(/\bover\s+(\d+)\b/);
@@ -123,32 +170,6 @@ export function buildGroundedAnswerPlan(question, { match, scoreboard }) {
         balls: ov.badges,
       },
       fallbackAnswer: `The biggest over so far is Over ${ov.overNumber} with ${ov.runs} runs and ${ov.wickets} wicket${ov.wickets === 1 ? '' : 's'}.`,
-    };
-  }
-
-  // Specific player stats lookup
-  const matchedBatter = matchPlayer(q, scoreboard.batting);
-  const matchedBowler = matchPlayer(q, scoreboard.bowling);
-  if (matchedBatter || matchedBowler) {
-    const facts = {};
-    const parts = [];
-    if (matchedBatter) {
-      facts.batting = matchedBatter;
-      parts.push(
-        `${matchedBatter.name} has scored ${matchedBatter.runs} (${matchedBatter.balls} balls, ${matchedBatter.fours} fours, ${matchedBatter.sixes} sixes, ${matchedBatter.out ? 'out' : 'not out'})`,
-      );
-    }
-    if (matchedBowler) {
-      facts.bowling = matchedBowler;
-      parts.push(
-        `${matchedBowler.name} has bowled ${matchedBowler.overs} overs for ${matchedBowler.wickets}/${matchedBowler.runsConceded} (econ ${matchedBowler.economy})`,
-      );
-    }
-    return {
-      intent: 'player_stats',
-      known: true,
-      facts,
-      fallbackAnswer: `${parts.join('. ')}.`,
     };
   }
 

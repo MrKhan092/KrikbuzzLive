@@ -2,6 +2,7 @@ import { query } from '../db/pool.js';
 import { onBallSimulated } from './matchService.js';
 import { broadcastToMatch } from '../ws/wsServer.js';
 import { generateWithGemini } from './geminiClient.js';
+import { numbersAreGrounded } from '../domain/matchQA.js';
 
 export function buildFallbackCommentary(ball, scoreboard) {
   const score = `${scoreboard?.runs ?? 0}/${scoreboard?.wickets ?? 0}`;
@@ -11,22 +12,19 @@ export function buildFallbackCommentary(ball, scoreboard) {
     return `WICKET! ${outBatter} is out (${ball.wicketType || 'out'}) off ${ball.bowler}. Score moves to ${score}.`;
   }
   if (ball.extraType === 'wide') {
-    return `Wide ball from ${ball.bowler} down the leg side, adding ${ball.totalRuns} extra run${ball.totalRuns > 1 ? 's' : ''}. (${score})`;
+    return `Wide from ${ball.bowler}, ${ball.totalRuns} extra run${ball.totalRuns > 1 ? 's' : ''}. (${score})`;
   }
   if (ball.extraType === 'no_ball') {
-    return `No-ball! ${ball.bowler} oversteps, ${ball.runsOffBat} off the bat plus ${ball.extras} extra. (${score})`;
+    return `No-ball from ${ball.bowler}: ${ball.runsOffBat} off the bat plus ${ball.extras} extra. (${score})`;
   }
-  if (ball.totalRuns === 6) {
-    return `SIX! ${ball.batsman} launches ${ball.bowler} high over the ropes! (${score})`;
-  }
-  if (ball.totalRuns === 4) {
-    return `FOUR! ${ball.batsman} crunches ${ball.bowler} cleanly to the boundary! (${score})`;
-  }
-  if (ball.totalRuns === 0) {
-    return `Dot ball — ${ball.bowler} beats the bat of ${ball.batsman} with tight control. (${score})`;
-  }
-  return `${ball.batsman} pushes ${ball.bowler} for ${ball.totalRuns} run${ball.totalRuns > 1 ? 's' : ''}. (${score})`;
+  if (ball.totalRuns === 6) return `SIX! ${ball.batsman} takes ${ball.bowler} for six. (${score})`;
+  if (ball.totalRuns === 4) return `FOUR! ${ball.batsman} finds the boundary off ${ball.bowler}. (${score})`;
+  if (ball.totalRuns === 0) return `Dot ball from ${ball.bowler} to ${ball.batsman}. (${score})`;
+  return `${ball.batsman} takes ${ball.totalRuns} run${ball.totalRuns > 1 ? 's' : ''} off ${ball.bowler}. (${score})`;
 }
+
+// After a quota error, stop calling the model for a minute and use templates
+let pausedUntil = 0;
 
 function buildCommentaryPrompt(ball, scoreboard, match) {
   const overLabel = `${ball.overNumber - 1}.${ball.ballInOver}`;
@@ -55,7 +53,7 @@ async function generateAndPersistCommentary(event) {
   let commentaryStatus = 'fallback';
 
   try {
-    const generated = await generateWithGemini({
+    const generated = Date.now() < pausedUntil ? null : await generateWithGemini({
       systemInstruction:
         'You are a concise live cricket commentator. Use only the provided ball facts. Output plain text only (1 sentence, no quotes, no markdown).',
       prompt: buildCommentaryPrompt(ball, scoreboard, match),
@@ -64,7 +62,7 @@ async function generateAndPersistCommentary(event) {
       timeoutMs: 6_000,
     });
 
-    if (generated) {
+    if (generated && numbersAreGrounded(generated, buildCommentaryPrompt(ball, scoreboard, match))) {
       commentary = generated.replace(/^["']|["']$/g, '').trim();
       commentaryStatus = 'generated';
     } else {
@@ -72,6 +70,7 @@ async function generateAndPersistCommentary(event) {
       commentaryStatus = 'fallback';
     }
   } catch (err) {
+    if (err.message.includes('429')) pausedUntil = Date.now() + 60_000;
     console.warn(`Gemini commentary fallback for seq=${ball.seq}:`, err.message);
     commentary = buildFallbackCommentary(ball, scoreboard);
     commentaryStatus = 'fallback';

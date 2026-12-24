@@ -11,6 +11,7 @@
     "db:migrate": "npm --prefix server run db:migrate",
     "db:seed-admin": "npm --prefix server run db:seed-admin",
     "test:ws-load": "npm --prefix server run test:ws-load",
+    "test:integration": "npm --prefix server run test:integration",
     "test:server": "npm --prefix server test"
   }
 }

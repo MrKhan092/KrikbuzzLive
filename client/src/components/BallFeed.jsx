@@ -40,7 +40,7 @@ export default function BallFeed({ balls }) {
 
       {ordered.length === 0 ? (
         <p className="muted">
-          No balls bowled yet. Log in as admin and click Simulate Ball to start the match!
+          No balls yet. The next one is on its way.
         </p>
       ) : (
         <ul className="ball-feed">

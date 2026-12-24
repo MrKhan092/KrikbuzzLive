@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { query } from '../db/pool.js';
 import { requireAuth } from '../middleware/auth.js';
 import { checkMessageSafety, createSlidingWindowLimiter } from '../domain/chatSafety.js';
+import { isAbusiveByAI } from '../services/moderationService.js';
+import { checkSharedRate, isBusEnabled } from '../services/bus.js';
 import { broadcastToMatch } from '../ws/wsServer.js';
 
 const router = Router();
@@ -57,7 +59,7 @@ router.get('/:matchId/chat', async (req, res, next) => {
 router.post('/:matchId/chat', requireAuth, async (req, res, next) => {
   try {
     const { matchId } = req.params;
-    const rawBody = req.body?.body ?? req.body?.message;
+    const rawBody = req.body?.text;
     const body = typeof rawBody === 'string' ? rawBody.trim() : '';
 
     if (!body) {
@@ -76,7 +78,9 @@ router.post('/:matchId/chat', requireAuth, async (req, res, next) => {
     }
 
     // Enforce max 5 messages per 10 seconds per fan
-    const rate = chatLimiter.check(req.user.id);
+    const rate = isBusEnabled()
+      ? await checkSharedRate(req.user.id)
+      : chatLimiter.check(req.user.id);
     if (!rate.allowed) {
       const retryAfterSec = Math.max(1, Math.ceil(rate.retryAfterMs / 1000));
       res.set('Retry-After', String(retryAfterSec));
@@ -89,6 +93,10 @@ router.post('/:matchId/chat', requireAuth, async (req, res, next) => {
     const matchCheck = await query('SELECT id FROM matches WHERE id = $1', [matchId]);
     if (!matchCheck.rows[0]) {
       return res.status(404).json({ error: `Match '${matchId}' not found` });
+    }
+
+    if (await isAbusiveByAI(body)) {
+      return res.status(422).json({ error: 'Message rejected due to abusive or inappropriate content' });
     }
 
     const { rows } = await query(

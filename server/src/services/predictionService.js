@@ -1,9 +1,11 @@
 import { query, withTransaction } from '../db/pool.js';
 import { onBallSimulated } from './matchService.js';
 import { broadcastToMatch } from '../ws/wsServer.js';
+import { calculateScoreboard } from '../domain/scoreboard.js';
+import { isLoopComplete } from '../domain/simulator.js';
 import {
   bucketForRuns,
-  isOverLocked,
+  nextPredictableOver,
   isValidBucket,
   scorePrediction,
 } from '../domain/predictions.js';
@@ -25,6 +27,20 @@ function serializePrediction(row) {
   };
 }
 
+async function findNextOver(db, match) {
+  const { rows } = await db.query(
+    'SELECT * FROM balls WHERE match_id = $1 AND loop_number = $2',
+    [match.id, match.loop_number],
+  );
+  const board = calculateScoreboard(rows);
+  return nextPredictableOver({
+    loopNumber: Number(match.loop_number),
+    highestStartedOver: Math.max(0, ...board.overSummaries.map((o) => o.overNumber)),
+    inningsOver: isLoopComplete(board, match),
+    totalOvers: Number(match.total_overs),
+  });
+}
+
 export async function createPrediction({ userId, matchId, overNumber, bucket }) {
   if (!Number.isInteger(overNumber) || overNumber < 1) {
     const err = new Error('overNumber must be a positive integer');
@@ -40,7 +56,7 @@ export async function createPrediction({ userId, matchId, overNumber, bucket }) 
   try {
     return await withTransaction(async (client) => {
       const matchRes = await client.query(
-        'SELECT id, total_overs, loop_number FROM matches WHERE id = $1 FOR UPDATE',
+        'SELECT * FROM matches WHERE id = $1 FOR UPDATE',
         [matchId],
       );
       const match = matchRes.rows[0];
@@ -56,20 +72,16 @@ export async function createPrediction({ userId, matchId, overNumber, bucket }) 
         throw err;
       }
 
-      const loopNumber = Number(match.loop_number);
-      const startedRes = await client.query(
-        `SELECT over_number
-         FROM balls
-         WHERE match_id = $1 AND loop_number = $2 AND over_number >= $3
-         LIMIT 1`,
-        [matchId, loopNumber, overNumber],
-      );
-
-      if (isOverLocked(startedRes.rows, overNumber)) {
-        const err = new Error(`Predictions for over ${overNumber} are already locked`);
+      const next = await findNextOver(client, match);
+      if (overNumber !== next.overNumber) {
+        const locked = next.overNumber === null || overNumber < next.overNumber;
+        const err = new Error(locked
+          ? `Predictions for over ${overNumber} are already locked`
+          : `You can only predict the next over (${next.overNumber})`);
         err.statusCode = 409;
         throw err;
       }
+      const loopNumber = next.loopNumber;
 
       const { rows } = await client.query(
         `INSERT INTO predictions (user_id, match_id, loop_number, over_number, bucket, status)
@@ -128,10 +140,7 @@ export async function scoreOverPredictions({ matchId, loopNumber, overNumber, ac
 }
 
 export async function getUserPredictions({ userId, matchId }) {
-  const matchRes = await query(
-    'SELECT id, loop_number, total_overs FROM matches WHERE id = $1',
-    [matchId],
-  );
+  const matchRes = await query('SELECT * FROM matches WHERE id = $1', [matchId]);
   const match = matchRes.rows[0];
   if (!match) {
     const err = new Error(`Match '${matchId}' not found`);
@@ -139,31 +148,22 @@ export async function getUserPredictions({ userId, matchId }) {
     throw err;
   }
 
-  const loopNumber = Number(match.loop_number);
-  const [predsRes, maxOverRes] = await Promise.all([
+  const [predsRes, next] = await Promise.all([
     query(
       `SELECT * FROM predictions
        WHERE user_id = $1 AND match_id = $2
-       ORDER BY created_at DESC`,
+       ORDER BY created_at DESC
+       LIMIT 20`,
       [userId, matchId],
     ),
-    query(
-      `SELECT COALESCE(MAX(over_number), 0) AS highest_started_over
-       FROM balls
-       WHERE match_id = $1 AND loop_number = $2`,
-      [matchId, loopNumber],
-    ),
+    findNextOver({ query }, match),
   ]);
-
-  const highestStartedOver = Number(maxOverRes.rows[0]?.highest_started_over || 0);
-  const nextOpenOver = highestStartedOver + 1;
 
   return {
     matchId,
-    loopNumber,
+    loopNumber: next.loopNumber,
     totalOvers: Number(match.total_overs),
-    highestStartedOver,
-    nextOpenOver: nextOpenOver <= Number(match.total_overs) ? nextOpenOver : null,
+    nextOpenOver: next.overNumber,
     predictions: predsRes.rows.map(serializePrediction),
   };
 }
@@ -239,6 +239,13 @@ export function registerPredictionListeners() {
 
     // Score any partial final over if the previous loop ended all-out before ball 6
     if (event.loopRolledOver && event.completedLoop) {
+      await query(
+        `DELETE FROM predictions p
+         WHERE p.match_id = $1 AND p.loop_number = $2 AND p.status = 'pending'
+           AND NOT EXISTS (SELECT 1 FROM balls b WHERE b.match_id = p.match_id
+             AND b.loop_number = p.loop_number AND b.over_number = p.over_number)`,
+        [matchId, event.completedLoop],
+      );
       const { rows: partialOvers } = await query(
         `SELECT over_number, COALESCE(SUM(total_runs), 0)::INT AS actual_runs
          FROM balls

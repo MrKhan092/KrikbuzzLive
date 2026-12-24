@@ -23,7 +23,6 @@ export default function PredictionsPanel({
 }) {
   const [leaderboard, setLeaderboard] = useState([]);
   const [predData, setPredData] = useState(null);
-  const [selectedOver, setSelectedOver] = useState('');
   const [selectedBucket, setSelectedBucket] = useState('6-10');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -47,13 +46,6 @@ export default function PredictionsPanel({
     try {
       const data = await apiFetch(`/api/matches/${matchId}/predictions/me`);
       setPredData(data);
-      setSelectedOver((prev) => {
-        const num = Number(prev);
-        if (data.nextOpenOver && (!num || num < data.nextOpenOver || num > data.totalOvers)) {
-          return String(data.nextOpenOver);
-        }
-        return prev;
-      });
     } catch {
       // ignore transient errors
     }
@@ -65,15 +57,9 @@ export default function PredictionsPanel({
   }, [loadLeaderboard, loadMyPredictions, refreshSignal]);
 
   const activeLoop = predData?.loopNumber ?? 1;
-  const totalOvers = predData?.totalOvers ?? 20;
   const nextOpenOver = predData?.nextOpenOver ?? null;
   const myPredictions = predData?.predictions ?? [];
-
-  const openOvers = nextOpenOver
-    ? Array.from({ length: totalOvers - nextOpenOver + 1 }, (_, idx) => nextOpenOver + idx)
-    : [];
-
-  const currentOverNum = Number(selectedOver) || nextOpenOver || 0;
+  const currentOverNum = nextOpenOver ?? 0;
   const alreadyPredictedCurrent = myPredictions.some(
     (p) => p.loopNumber === activeLoop && p.overNumber === currentOverNum,
   );
@@ -88,7 +74,7 @@ export default function PredictionsPanel({
     try {
       await apiFetch(`/api/matches/${matchId}/predictions`, {
         method: 'POST',
-        body: { overNumber: currentOverNum, bucket: selectedBucket },
+        body: { innings: 1, over: currentOverNum, bucket: selectedBucket },
       });
       setSuccess(`Locked in ${selectedBucket} for Over ${currentOverNum} (Loop #${activeLoop}).`);
       await loadMyPredictions();
@@ -139,36 +125,18 @@ export default function PredictionsPanel({
         ) : (
           <div className="pred-section">
             <form onSubmit={handleSubmit} className="pred-form">
-              <div className="pred-row">
-                <label className="field pred-over-field">
-                  <span>Over (Loop #{activeLoop})</span>
-                  <select
-                    value={currentOverNum || ''}
-                    disabled={openOvers.length === 0}
-                    onChange={(e) => {
-                      setSelectedOver(e.target.value);
-                      setError('');
-                      setSuccess('');
-                    }}
-                  >
-                    {openOvers.length === 0 ? (
-                      <option value="">All overs started</option>
-                    ) : (
-                      openOvers.map((ov) => (
-                        <option key={ov} value={ov}>
-                          Over {ov}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </label>
-              </div>
+              <p className="muted" aria-live="polite">
+                {currentOverNum
+                  ? `Next over: ${currentOverNum} (Loop #${activeLoop})`
+                  : 'No over is open right now.'}
+              </p>
 
               <div className="bucket-grid" role="group" aria-label="Run buckets">
                 {BUCKETS.map((b) => (
                   <button
                     key={b.value}
                     type="button"
+                    aria-pressed={selectedBucket === b.value}
                     className={selectedBucket === b.value ? 'bucket-btn active' : 'bucket-btn'}
                     onClick={() => setSelectedBucket(b.value)}
                   >

@@ -8,11 +8,31 @@ const SUGGESTIONS = [
   'How many extras?',
 ];
 
+const SpeechRecognition = typeof window !== 'undefined'
+  ? window.SpeechRecognition || window.webkitSpeechRecognition
+  : null;
+
 export default function AskPanel({ matchId, isAuthenticated, onSignIn }) {
   const [question, setQuestion] = useState('');
   const [history, setHistory] = useState([]);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
+  const [listening, setListening] = useState(false);
+
+  function askByVoice() {
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-IN';
+    recognition.onresult = (event) => {
+      const spoken = event.results[0][0].transcript;
+      setQuestion(spoken);
+      askQuestion(spoken);
+    };
+    recognition.onerror = () => setError('Could not hear you. Check microphone access.');
+    recognition.onend = () => setListening(false);
+    setError('');
+    setListening(true);
+    recognition.start();
+  }
 
   async function askQuestion(rawText) {
     const q = rawText.trim();
@@ -78,11 +98,23 @@ export default function AskPanel({ matchId, isAuthenticated, onSignIn }) {
             <div className="chat-input-row">
               <input
                 type="text"
+                aria-label="Your question about the match"
                 maxLength={300}
                 placeholder="Ask e.g. Who is the top scorer?"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
               />
+              {SpeechRecognition && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={askByVoice}
+                  disabled={asking || listening}
+                  aria-label="Ask by voice"
+                >
+                  {listening ? 'Listening…' : '🎤'}
+                </button>
+              )}
               <button
                 type="submit"
                 className="btn btn-primary btn-sm"

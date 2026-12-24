@@ -21,8 +21,9 @@ export function AuthProvider({ children }) {
       try {
         const data = await apiFetch('/api/auth/me', { token });
         if (active) setUser(data.user);
-      } catch {
-        if (active) {
+      } catch (err) {
+        // Only a rejected token logs the user out, not a lost connection
+        if (active && err.status === 401) {
           setStoredToken(null);
           setToken(null);
           setUser(null);

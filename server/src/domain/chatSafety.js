@@ -21,6 +21,8 @@ const BLOCKED_TERMS = [
   'kys',
   'kill yourself',
   'die loser',
+  'go die',
+  'useless trash',
   'madarchod',
   'behenchod',
   'bhenchod',

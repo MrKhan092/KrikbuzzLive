@@ -17,14 +17,16 @@ export async function generateWithGemini({
     return null;
   }
 
-  const model = env.geminiModel || 'gemini-2.5-flash';
+  const model = env.geminiModel || 'gemini-3.5-flash-lite';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const body = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
       temperature,
-      maxOutputTokens,
+      // Thinking models spend output tokens before answering, so leave room
+      maxOutputTokens: Math.max(maxOutputTokens, 1024),
+      ...(model.includes('2.5-flash') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
     },
   };
 

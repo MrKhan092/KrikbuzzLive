@@ -37,7 +37,7 @@ export default function ChatPanel({
     try {
       const data = await apiFetch(`/api/matches/${matchId}/chat`, {
         method: 'POST',
-        body: { body: trimmed },
+        body: { text: trimmed },
       });
       setText('');
       if (data.message) {
@@ -88,6 +88,7 @@ export default function ChatPanel({
           <div className="chat-input-row">
             <input
               type="text"
+              aria-label="Chat message"
               maxLength={500}
               placeholder="React to the match…"
               value={text}
