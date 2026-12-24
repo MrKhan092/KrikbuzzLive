@@ -9,6 +9,16 @@ import PredictionsPanel from './components/PredictionsPanel.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
 import AskPanel from './components/AskPanel.jsx';
 import InningsSummariesCard from './components/InningsSummariesCard.jsx';
+import ScorecardTable from './components/ScorecardTable.jsx';
+import MatchInsights from './components/MatchInsights.jsx';
+
+// The side panel tabs; phones add a "Live" tab in a bottom bar
+const TABS = [
+  ['predict', 'Predict'],
+  ['chat', 'Chat'],
+  ['ask', 'Ask'],
+  ['scorecard', 'Scorecard'],
+];
 
 const MATCH_ID = 'demo';
 const WS_BASE = (import.meta.env.VITE_WS_URL
@@ -41,6 +51,10 @@ export default function App() {
   const [feedError, setFeedError] = useState('');
   const [simulating, setSimulating] = useState(false);
   const [stale, setStale] = useState(false);
+  const [tab, setTab] = useState('live');
+
+  // On wide screens the commentary is always visible, so "live" means predictions
+  const sideTab = tab === 'live' ? 'predict' : tab;
 
   const lastSeqRef = useRef(0);
 
@@ -174,7 +188,7 @@ export default function App() {
               setPredictionRefresh((n) => n + 1);
             }
             if (msg.loopRolledOver && msg.match?.loopNumber) {
-              setNotice(`New innings started — Loop #${msg.match.loopNumber} (seq continues seamlessly).`);
+              setNotice(`Innings ${msg.match.loopNumber} has started.`);
               setTimeout(() => setNotice(''), 6000);
             }
           } else if (msg.type === 'predictions_scored') {
@@ -265,82 +279,108 @@ export default function App() {
             <AuthPanel onSuccess={() => setActiveView('match')} />
           </div>
         ) : (
-          <div className="match-grid">
-            <div className="stack">
-              {wsStatus === 'closed' && (
-                <p className="alert warning" role="status">
-                  Connection dropped — reconnecting and replaying any missed balls…
-                </p>
-              )}
+          <>
+            {wsStatus === 'closed' && (
+              <p className="alert warning" role="status">
+                Connection dropped — reconnecting and replaying any missed balls…
+              </p>
+            )}
 
-              {notice && (
-                <p className="alert success" role="status">
-                  {notice}
-                </p>
-              )}
+            {notice && (
+              <p className="alert success" role="status">
+                {notice}
+              </p>
+            )}
 
-              {stale && (
-                <p className="alert warning" role="status">
-                  You are offline. Showing the last saved scorecard.
-                </p>
-              )}
+            {stale && (
+              <p className="alert warning" role="status">
+                You are offline. Showing the last saved scorecard.
+              </p>
+            )}
 
-              {!matchReady && (
-                <p className="alert success" role="status">Loading the match…</p>
-              )}
+            {!matchReady && (
+              <p className="alert success" role="status">Loading the match…</p>
+            )}
 
-              {feedError && (
-                <div className="alert error alert-row" role="alert">
-                  <span>{feedError}</span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={loadInitialMatch}
-                  >
-                    Retry
-                  </button>
+            {feedError && (
+              <div className="alert error alert-row" role="alert">
+                <span>{feedError}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={loadInitialMatch}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            <ScoreboardCard
+              match={match}
+              scoreboard={scoreboard}
+              isAdmin={isAdmin}
+              simulating={simulating}
+              onSimulate={handleSimulate}
+            />
+
+            <div className={`match-grid show-${tab === 'live' ? 'live' : 'side'}`}>
+              <div className="column insights">
+                <MatchInsights scoreboard={scoreboard} />
+              </div>
+
+              <div className="column feed">
+                <BallFeed balls={balls} />
+              </div>
+
+              <aside className="column side">
+                <div className="sidetabs">
+                  {TABS.map(([id, label]) => (
+                    <button key={id} type="button" aria-pressed={sideTab === id} onClick={() => setTab(id)}>
+                      {label}
+                    </button>
+                  ))}
                 </div>
-              )}
-
-              <ScoreboardCard
-                match={match}
-                scoreboard={scoreboard}
-                lastSeq={lastSeq}
-                isAdmin={isAdmin}
-                simulating={simulating}
-                onSimulate={handleSimulate}
-              />
-
-              <BallFeed balls={balls} />
-
-              <AskPanel
-                matchId={MATCH_ID}
-                isAuthenticated={isAuthenticated}
-                onSignIn={() => setActiveView('auth')}
-              />
-
-              <InningsSummariesCard summaries={summaries} />
+                <div className={sideTab === 'predict' ? 'panel active' : 'panel'}>
+                  <PredictionsPanel
+                    matchId={MATCH_ID}
+                    isAuthenticated={isAuthenticated}
+                    userId={user?.id}
+                    refreshSignal={predictionRefresh}
+                    onSignIn={() => setActiveView('auth')}
+                  />
+                </div>
+                <div className={sideTab === 'chat' ? 'panel active' : 'panel'}>
+                  <ChatPanel
+                    matchId={MATCH_ID}
+                    messages={chatMessages}
+                    isAuthenticated={isAuthenticated}
+                    userId={user?.id}
+                    onMessageSent={mergeChatMessage}
+                    onSignIn={() => setActiveView('auth')}
+                  />
+                </div>
+                <div className={sideTab === 'ask' ? 'panel active' : 'panel'}>
+                  <AskPanel
+                    matchId={MATCH_ID}
+                    isAuthenticated={isAuthenticated}
+                    onSignIn={() => setActiveView('auth')}
+                  />
+                </div>
+                <div className={sideTab === 'scorecard' ? 'panel active' : 'panel'}>
+                  <ScorecardTable scoreboard={scoreboard} />
+                  <InningsSummariesCard summaries={summaries} />
+                </div>
+              </aside>
             </div>
 
-            <div className="stack">
-              <PredictionsPanel
-                matchId={MATCH_ID}
-                isAuthenticated={isAuthenticated}
-                userId={user?.id}
-                refreshSignal={predictionRefresh}
-                onSignIn={() => setActiveView('auth')}
-              />
-
-              <ChatPanel
-                matchId={MATCH_ID}
-                messages={chatMessages}
-                isAuthenticated={isAuthenticated}
-                userId={user?.id}
-                onMessageSent={mergeChatMessage}
-                onSignIn={() => setActiveView('auth')}
-              />
-            </div>
-          </div>
+            <nav className="tabbar" aria-label="Match sections">
+              {[['live', 'Live'], ...TABS].map(([id, label]) => (
+                <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+                  {label}
+                </button>
+              ))}
+            </nav>
+          </>
         )}
       </main>
     </div>

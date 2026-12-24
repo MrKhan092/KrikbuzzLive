@@ -64,6 +64,12 @@ export default function PredictionsPanel({
     (p) => p.loopNumber === activeLoop && p.overNumber === currentOverNum,
   );
 
+  // Clear the last confirmation once a new over opens
+  useEffect(() => {
+    setSuccess('');
+    setError('');
+  }, [currentOverNum]);
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (!currentOverNum) return;
