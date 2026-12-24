@@ -4,14 +4,41 @@ A real-time cricket match centre. An endless demo match runs on the server, and 
 
 **Live link:** _add your deployed URL here_
 
-## Features
+## Feature status
 
-- **Live scoreboard and commentary** over WebSockets, with one AI line per ball
-- **Catch-up after a dropped network:** missed balls are replayed in order
-- **Over predictions** (0-5, 6-10, 11+ runs) with a live leaderboard
-- **Fan chat** with a rate limit and AI moderation
-- **Ask the match:** answers from stored balls only, by text or voice
-- **Innings summaries**, offline scorecard (PWA) and optional Redis scaling
+| ID | Feature | Status | Notes |
+|---|---|---|---|
+| M1 | Sign up, log in, fan and admin roles | Done | Roles enforced on the server |
+| M2 | Sequenced balls and scoreboard | Done | Overs count legal balls only |
+| M3 | WebSocket fan-out and catch-up | Done | 50-client test passed locally; not yet run on a live link |
+| M4 | Over predictions and leaderboard | Done | Next over only, 10 exact, 3 near |
+| M5 | Fan chat, rate limit, AI moderation | Done | Live Gemini moderation still to be checked |
+| M6 | AI commentary and Ask the match | Done | Live Gemini output still to be checked |
+| M7 | Mobile UI, states, accessibility | Done | Loading, empty, error and offline states |
+| G1 | Two instances with Redis | Done | Tested with two local servers |
+| G2 | Innings summary | Done | Falls back to plain stats without AI |
+| Bonus | Offline scorecard (PWA) | Done | Tested in Chromium |
+| Bonus | Voice "Ask the match" | Built | Still to be tested with a microphone |
+| Bonus | Wicket push notifications | Not built | |
+| | Deployment | Not yet | |
+
+## Test logins
+
+| Role | Email | Password |
+|---|---|---|
+| Fan | `fan@krikbuzz.test` | `FanDemo123` |
+| Admin | `admin@krikbuzz.local` | `AdminDemo123` |
+
+These are demo-only accounts. Set up each database once:
+
+1. Put `ADMIN_EMAIL=admin@krikbuzz.local` and `ADMIN_PASSWORD=AdminDemo123` in the server settings, then run `npm run db:seed-admin`.
+2. Create the fan with the server running (use your live URL after deploying):
+
+```bash
+curl -X POST http://localhost:4000/api/auth/signup \
+  -H 'content-type: application/json' \
+  -d '{"email":"fan@krikbuzz.test","password":"FanDemo123","name":"Demo Fan"}'
+```
 
 ## Tech stack
 
@@ -25,18 +52,7 @@ A real-time cricket match centre. An endless demo match runs on the server, and 
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  S[Simulator / admin] --> DB[(PostgreSQL)]
-  DB --> H[WebSocket hub]
-  H <-.-> R[(Redis, optional)]
-  H --> F[Fans]
-  DB --> P[Prediction scoring]
-  DB --> AI[Gemini commentary and summaries]
-  AI --> H
-```
-
-Each ball is saved with the next `seq` before it is broadcast. Scoring and AI run afterwards, so they never delay the feed.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the diagram, data model and trade-offs.
 
 ## Getting started
 
@@ -104,16 +120,18 @@ The `Dockerfile` builds one service that serves the web app, API and WebSocket. 
 API_URL=https://your-app WS_URL=wss://your-app npm run test:ws-load
 ```
 
-## Design decisions
-
-**How does a reconnecting fan get missed balls?** The browser remembers the last `seq` and reconnects with `since`. The server queues live balls while it replays, then sends them in order without duplicates.
-
-**How is the AI stopped from inventing stats?** The server works out the facts from stored balls and refuses questions it cannot match to them. Gemini only words the answer, and its text is dropped if it contains a number that is not in the facts.
-
-**What breaks first at 100,000 fans?** WebSocket memory and fan-out per server, so add servers behind a load balancer and connect them with Redis. Then reconnect storms hit the database, so cache the scoreboard and recent balls.
-
 ## Limitations
 
 - Without the AI service, commentary uses templates and chat relies on a word list.
 - Question answering is strict, so unusual wording may be refused.
 - Voice input needs a browser with speech recognition.
+
+## AI usage log
+
+| Date (2026) | Tool | Used for | How it was checked |
+|---|---|---|---|
+| 22 Dec | Claude | Understanding the problem statement, reviewing the roadmap | Compared with the statement |
+| 22-24 Dec | _name the assistant you built with_ | Step-by-step code for the first 16 commits | Unit and load tests |
+| 24 Dec | Claude | Code review, API fixes, guardrails, Redis, offline and voice features | Unit, integration, load and browser tests |
+| 25 Dec | Claude | Frontend redesign, API contract fixes, documentation | Browser and endpoint checks |
+| Runtime | Google Gemini | Commentary, answer wording, moderation, innings summaries | Number check on generated text, fallbacks |
