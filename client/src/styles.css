@@ -284,3 +284,29 @@ input[type='text'], input[type='email'], input[type='password'] { width: 100%; m
   .show-side ~ .highlights { display: none; }
   .footer { padding-bottom: 4.5rem; }
 }
+
+/* Colour theme: Charcoal Orange */
+:root { --bg: #121316; --surface: #1b1d22; --raised: #24272e; --line: #363a44; --text: #f5f3ef; --muted: #a7a9b0; --ball: #e8590c; }
+body { background: radial-gradient(1000px 420px at 12% -5%, #3a2414 0%, transparent 70%), radial-gradient(800px 380px at 95% 0%, #2a1c1c 0%, transparent 70%), var(--bg); background-attachment: fixed; }
+.navbar { background: rgba(18, 19, 22, 0.86); }
+.navbar::after { background: linear-gradient(90deg, #e8590c, #c92a2a 45%, transparent); }
+.hero { background: linear-gradient(120deg, #33261d 0%, #1c1d22 100%); }
+.btn-primary { background: linear-gradient(135deg, #e8590c, #c92a2a); }
+.sidetabs button[aria-pressed='true'], .tab.active, .tabbar button[aria-current='page'], .steps span { background: #5a3a26; color: #fff; }
+.chat-msg.own { background: #5a3a26; color: #fff; }
+.chip { background: #3a3e49; }
+.chip.four { background: var(--four); }
+.chip.six { background: var(--six); }
+.chip.wicket { background: var(--ball); }
+.chip.extra { background: #ffc34d; }
+.chip.empty { background: transparent; border-color: var(--line); }
+.tabbar { background: rgba(27, 29, 34, 0.96); }
+.footer { background: #0c0d0f; }
+.avatar { background: linear-gradient(135deg, #e8590c, #c92a2a); }
+.brand-dot { box-shadow: 0 0 18px rgba(232, 89, 12, 0.6); }
+.bar { background: linear-gradient(#ff922b, #d9480f); }
+.bar.lost { background: linear-gradient(#ff8787, #c92a2a); }
+.crest.home { background: linear-gradient(140deg, #ff922b, #c2410c); }
+.chip.wicket { background: #d62d48; box-shadow: 0 0 16px rgba(214, 45, 72, 0.55); }
+.bar { background: linear-gradient(#ffb066, #e8590c); }
+.bar.lost { background: linear-gradient(#f0506e, #a5122f); }
