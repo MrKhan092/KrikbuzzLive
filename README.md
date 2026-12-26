@@ -2,7 +2,7 @@
 
 A real-time cricket match centre. An endless demo match runs on the server, and every fan sees each ball within a second.
 
-**Live link:** _add your deployed URL here_
+**Live link:** krikbuzz-live-chi-six.vercel.app
 
 ## Feature status
 
