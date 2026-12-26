@@ -1,62 +1,63 @@
 import { useAuth } from '../context/AuthContext.jsx';
 
-export default function Navbar({ activeView, onChangeView, wsStatus = 'connecting' }) {
+const LINKS = [
+  ['live', 'Live match'],
+  ['predict', 'Predict'],
+  ['chat', 'Fan chat'],
+  ['ask', 'Ask AI'],
+  ['scorecard', 'Scorecard'],
+];
+
+export default function Navbar({ wsStatus = 'connecting', match, scoreboard, activeTab, onOpenTab, onAuth }) {
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
-  const statusLabel = wsStatus === 'open'
-    ? 'LIVE'
-    : wsStatus === 'connecting'
-      ? 'SYNC'
-      : 'OFFLINE';
-  const statusClass = wsStatus === 'open'
-    ? 'pill pill-live'
-    : wsStatus === 'connecting'
-      ? 'pill pill-warn'
-      : 'pill pill-offline';
+  const status = {
+    open: ['LIVE', 'status open'],
+    connecting: ['SYNCING', 'status connecting'],
+  }[wsStatus] ?? ['OFFLINE', 'status closed'];
+  const short = (name = '') => name.split(' ').map((word) => word[0]).join('');
 
   return (
     <header className="navbar">
       <div className="navbar-inner">
-        <button
-          type="button"
-          className="brand"
-          onClick={() => onChangeView('match')}
-        >
+        <button type="button" className="brand" onClick={() => onOpenTab('live')}>
           <span className="brand-dot" aria-hidden="true" />
-          <span className="brand-name">Krikbuzz</span>
-          <span className={statusClass}>{statusLabel}</span>
+          <span className="brand-name">Krik<em>buzz</em></span>
+          <span className={status[1]}>{status[0]}</span>
         </button>
 
-        <nav className="nav-actions" aria-label="Main navigation">
-          <button
-            type="button"
-            className={activeView === 'match' ? 'nav-link active' : 'nav-link'}
-            onClick={() => onChangeView('match')}
-          >
-            Match Center
-          </button>
+        <nav className="nav-links" aria-label="Main navigation">
+          {LINKS.map(([id, label]) => (
+            <button key={id} type="button" aria-current={activeTab === id ? 'page' : undefined} onClick={() => onOpenTab(id)}>
+              {label}
+            </button>
+          ))}
+        </nav>
 
+        {match && scoreboard && (
+          <button type="button" className="score-pill" onClick={() => onOpenTab('live')}>
+            <span>{short(match.battingTeam)} v {short(match.bowlingTeam)}</span>
+            <strong>{scoreboard.runs}/{scoreboard.wickets}</strong>
+            <span>{scoreboard.overs} ov</span>
+          </button>
+        )}
+
+        <div className="nav-actions">
           {isAuthenticated ? (
-            <div className="user-menu">
+            <>
+              <span className="avatar" aria-hidden="true">{user.name.charAt(0).toUpperCase()}</span>
               <span className="user-chip">
                 {user.name}
-                <span className={isAdmin ? 'pill pill-admin' : 'pill pill-fan'}>
-                  {isAdmin ? 'ADMIN' : 'FAN'}
-                </span>
+                <small>{isAdmin ? 'Admin' : 'Fan'}</small>
               </span>
-              <button type="button" className="btn btn-ghost" onClick={logout}>
-                Log out
-              </button>
-            </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={logout}>Log out</button>
+            </>
           ) : (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => onChangeView('auth')}
-            >
-              Sign in
-            </button>
+            <>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onAuth('login')}>Sign in</button>
+              <button type="button" className="btn btn-primary btn-sm join" onClick={() => onAuth('signup')}>Create account</button>
+            </>
           )}
-        </nav>
+        </div>
       </div>
     </header>
   );

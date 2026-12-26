@@ -223,3 +223,64 @@ input[type='text'], input[type='email'], input[type='password'] { width: 100%; m
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* Page frame: header, content and footer fill the window */
+.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.container { flex: 1; width: 100%; }
+
+.navbar { position: sticky; top: 0; z-index: 30; background: rgba(11, 16, 32, 0.82); }
+.navbar::after { content: ''; position: absolute; inset: auto 0 -1px; height: 2px; background: linear-gradient(90deg, #ff5a5f, #a45cff 40%, #3d7bff 70%, transparent); }
+.navbar-inner { height: 68px; justify-content: flex-start; gap: 1.5rem; }
+.brand-dot { width: 26px; height: 26px; box-shadow: 0 0 18px rgba(255, 77, 97, 0.6); }
+.brand-name { font: 800 1.35rem var(--display); letter-spacing: -0.02em; }
+.brand-name em { font-style: normal; color: var(--ball); }
+.status { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; }
+.status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status.open { color: var(--ok); background: rgba(61, 220, 151, 0.14); }
+.status.open::before { animation: blink 1.6s ease-in-out infinite; }
+.status.connecting { color: var(--amber); background: rgba(255, 195, 77, 0.14); }
+.status.closed { color: #ff93a0; background: rgba(255, 77, 97, 0.16); }
+@keyframes blink { 50% { opacity: 0.25; } }
+.nav-links { display: flex; gap: 0.2rem; }
+.nav-links button { border: 0; background: none; padding: 0.45rem 0.8rem; border-radius: 10px; color: var(--muted); font-weight: 700; font-size: 0.9rem; cursor: pointer; white-space: nowrap; }
+.nav-links button:hover, .nav-links button[aria-current='page'] { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.score-pill { margin-left: auto; display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.9rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 0.8rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.score-pill strong { font: 700 1rem var(--display); color: #fff; }
+.nav-actions { margin-left: auto; white-space: nowrap; }
+.score-pill + .nav-actions { margin-left: 0; }
+.avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #3d7bff, #a45cff); font-weight: 700; }
+.user-chip { flex-direction: column; align-items: flex-start; gap: 0; font-weight: 700; line-height: 1.2; }
+.user-chip small { color: var(--muted); font-weight: 500; font-size: 0.72rem; }
+
+.highlights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
+.steps li { display: flex; gap: 0.75rem; align-items: center; padding: 0.5rem 0; }
+.steps span { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 9px; background: #33407a; font: 700 0.85rem var(--display); }
+
+.footer { margin-top: 2rem; border-top: 1px solid var(--line); background: #0a0e1c; }
+.footer-inner { max-width: 1440px; margin: 0 auto; padding: 2rem 1.25rem; display: grid; grid-template-columns: 2fr 1fr 1.4fr; gap: 2rem; }
+.footer h2 { font: 700 0.95rem var(--display); margin-bottom: 0.6rem; }
+.footer .brand-name { margin-bottom: 0.5rem; }
+.footer .muted { max-width: 42ch; }
+.footer nav { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; }
+.footer nav button { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; }
+.footer nav button:hover { color: #fff; }
+.footer-note { max-width: 1440px; margin: 0 auto; padding: 1rem 1.25rem 1.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.8rem; }
+
+@media (min-width: 1101px) {
+  .column { height: max(520px, calc(100vh - 275px)); }
+}
+@media (max-width: 1300px) {
+  .score-pill { display: none; }
+  .score-pill + .nav-actions { margin-left: auto; }
+}
+@media (max-width: 960px) {
+  .nav-links { display: none; }
+  .highlights { grid-template-columns: 1fr; }
+  .footer-inner { grid-template-columns: 1fr; gap: 1.25rem; }
+}
+@media (max-width: 760px) {
+  .navbar-inner { height: 58px; gap: 0.6rem; }
+  .user-chip, .join { display: none; }
+  .show-side ~ .highlights { display: none; }
+  .footer { padding-bottom: 4.5rem; }
+}

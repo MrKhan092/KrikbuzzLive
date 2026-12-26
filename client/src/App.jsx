@@ -8,7 +8,8 @@ import BallFeed from './components/BallFeed.jsx';
 import PredictionsPanel from './components/PredictionsPanel.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
 import AskPanel from './components/AskPanel.jsx';
-import InningsSummariesCard from './components/InningsSummariesCard.jsx';
+import Highlights from './components/Highlights.jsx';
+import Footer from './components/Footer.jsx';
 import ScorecardTable from './components/ScorecardTable.jsx';
 import MatchInsights from './components/MatchInsights.jsx';
 
@@ -55,6 +56,20 @@ export default function App() {
 
   // On wide screens the commentary is always visible, so "live" means predictions
   const sideTab = tab === 'live' ? 'predict' : tab;
+
+  const [authMode, setAuthMode] = useState('login');
+
+  function openTab(id) {
+    setActiveView('match');
+    setTab(id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function openAuth(mode) {
+    setAuthMode(mode);
+    setActiveView('auth');
+    window.scrollTo(0, 0);
+  }
 
   const lastSeqRef = useRef(0);
 
@@ -271,12 +286,19 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Navbar activeView={activeView} onChangeView={setActiveView} wsStatus={wsStatus} />
+      <Navbar
+        wsStatus={wsStatus}
+        match={match}
+        scoreboard={scoreboard}
+        activeTab={activeView === 'match' ? tab : ''}
+        onOpenTab={openTab}
+        onAuth={openAuth}
+      />
 
       <main className="container">
         {activeView === 'auth' ? (
           <div className="auth-wrapper">
-            <AuthPanel onSuccess={() => setActiveView('match')} />
+            <AuthPanel key={authMode} initialMode={authMode} onSuccess={() => setActiveView('match')} />
           </div>
         ) : (
           <>
@@ -368,10 +390,11 @@ export default function App() {
                 </div>
                 <div className={sideTab === 'scorecard' ? 'panel active' : 'panel'}>
                   <ScorecardTable scoreboard={scoreboard} />
-                  <InningsSummariesCard summaries={summaries} />
                 </div>
               </aside>
             </div>
+
+            <Highlights matchId={MATCH_ID} refreshSignal={predictionRefresh} summaries={summaries} />
 
             <nav className="tabbar" aria-label="Match sections">
               {[['live', 'Live'], ...TABS].map(([id, label]) => (
@@ -383,6 +406,8 @@ export default function App() {
           </>
         )}
       </main>
+
+      <Footer onOpenTab={openTab} matchTitle={match ? `${match.battingTeam} vs ${match.bowlingTeam}` : 'Demo match'} />
     </div>
   );
 }
