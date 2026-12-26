@@ -1,6 +1,7 @@
 import { query } from '../db/pool.js';
 import { onBallSimulated } from './matchService.js';
-import { broadcastToMatch } from '../ws/wsServer.js';
+import { broadcastToMatch, hasViewers } from '../ws/wsServer.js';
+import { env } from '../config/env.js';
 import { generateWithGemini } from './geminiClient.js';
 import { numbersAreGrounded } from '../domain/matchQA.js';
 
@@ -25,6 +26,20 @@ export function buildFallbackCommentary(ball, scoreboard) {
 
 // After a quota error, stop calling the model for a minute and use templates
 let pausedUntil = 0;
+
+let lastCallAt = 0;
+
+/**
+ * Saves free-tier quota: no calls when nobody is watching, and a gap between
+ * calls. Wickets and boundaries only need a short gap.
+ */
+export function shouldUseAI(ball, { now, lastCall, gapSeconds, watched }) {
+  if (gapSeconds <= 0) return true;
+  if (!watched) return false;
+  const bigMoment = ball.isWicket || ball.runsOffBat >= 4;
+  const wait = bigMoment ? Math.min(gapSeconds, 6) : gapSeconds;
+  return now - lastCall >= wait * 1000;
+}
 
 function buildCommentaryPrompt(ball, scoreboard, match) {
   const overLabel = `${ball.overNumber - 1}.${ball.ballInOver}`;
@@ -53,7 +68,16 @@ async function generateAndPersistCommentary(event) {
   let commentaryStatus = 'fallback';
 
   try {
-    const generated = Date.now() < pausedUntil ? null : await generateWithGemini({
+    const now = Date.now();
+    const useAI = now >= pausedUntil && shouldUseAI(ball, {
+      now,
+      lastCall: lastCallAt,
+      gapSeconds: env.aiCommentaryGapSeconds,
+      watched: hasViewers(match.id),
+    });
+    if (useAI) lastCallAt = now;
+
+    const generated = !useAI ? null : await generateWithGemini({
       systemInstruction:
         'You are a concise live cricket commentator. Use only the provided ball facts. Output plain text only (1 sentence, no quotes, no markdown).',
       prompt: buildCommentaryPrompt(ball, scoreboard, match),

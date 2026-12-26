@@ -154,6 +154,11 @@ function deliverToMatch(matchId, payload) {
   return sent;
 }
 
+/** True when someone may be watching. With Redis, fans can be on another server. */
+export function hasViewers(matchId) {
+  return isBusEnabled() || (clientsByMatch.get(matchId)?.size ?? 0) > 0;
+}
+
 export function getConnectionStats() {
   let total = 0;
   const byMatch = {};

@@ -12,5 +12,6 @@ export const env = {
   adminName: process.env.ADMIN_NAME || 'Admin',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+  aiCommentaryGapSeconds: Number(process.env.AI_COMMENTARY_GAP_SECONDS ?? 20),
   redisUrl: process.env.REDIS_URL || '',
 };
